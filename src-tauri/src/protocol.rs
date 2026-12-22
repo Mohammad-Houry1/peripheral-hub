@@ -237,7 +237,10 @@ pub fn hyperx_save(
     ];
     for (i, chunk) in table.iter().enumerate() {
         let len = if i == 12 { 0x30 } else { 0x3c };
-        out.push(hyperx_report([0xb0, p, i as u8 + 1, len], &chunk[..len as usize]));
+        out.push(hyperx_report(
+            [0xb0, p, i as u8 + 1, len],
+            &chunk[..len as usize],
+        ));
     }
     out.push(hyperx_report([0x93, p << 4, 0, 0x20], &HYPERX_PROFILE_TAG));
     out.push(hyperx_report([0xa4, p, 0, 2], &[0x55, n as u8]));
@@ -265,9 +268,8 @@ pub fn hyperx_ack(sent: &[u8; 65], reply: &[u8]) -> bool {
         && reply[..3] == sent[1..4]
         && (sent[1] == 0x30 && reply[3] == 0x3c || reply[3..6] == [2, 0xec, 0xac])
 }
-/// Gigabyte's IT5711 lighting chip (048D:5711), 64-byte feature reports. LED indexes of the zones
-/// on a Z890 EAGLE WIFI7 PLUS: addressable headers 1-3, 12 V RGB header, chipset, I/O cover.
-pub const BOARD_ZONES: [u8; 6] = [5, 6, 7, 4, 2, 9];
+// Gigabyte's IT5711 lighting chip (048D:5711), 64-byte feature reports. The zones of each board
+// are in hardware.json.
 pub fn board_command(bytes: &[u8]) -> [u8; 64] {
     let mut p = [0; 64];
     p[0] = 0xcc;
@@ -283,7 +285,11 @@ pub fn board_commit() -> [u8; 64] {
 /// the chip's flash; commands 0x33, 0x47 and 0x5E would, so never send those.
 pub fn board_setup() -> Vec<[u8; 64]> {
     let mut v = vec![board_command(&[0x48, 0])];
-    v.extend((0x20..=0x27).chain(0x90..=0x92).map(|zone| board_command(&[zone])));
+    v.extend(
+        (0x20..=0x27)
+            .chain(0x90..=0x92)
+            .map(|zone| board_command(&[zone])),
+    );
     v.push(board_commit());
     v.extend([[0x31, 0, 0], [0x32, 0, 0], [0x34, 0x22, 0x02]].map(|c| board_command(&c)));
     v
@@ -303,10 +309,15 @@ mod board_tests {
     #[test]
     fn zone_reports() {
         let p = board_zone(5, [1, 2, 3]);
-        assert_eq!(p[..18], [0xcc, 0x25, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff, 0, 3, 2, 1, 0]);
+        assert_eq!(
+            p[..18],
+            [0xcc, 0x25, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff, 0, 3, 2, 1, 0]
+        );
         assert_eq!(board_zone(9, [0; 3])[..6], [0xcc, 0x91, 0, 2, 0, 0]);
         // Never the commands that write calibration or the saved state to flash.
-        assert!(board_setup().iter().all(|p| p[0] == 0xcc && ![0x33, 0x47, 0x5e].contains(&p[1])));
+        assert!(board_setup()
+            .iter()
+            .all(|p| p[0] == 0xcc && ![0x33, 0x47, 0x5e].contains(&p[1])));
     }
 }
 #[cfg(test)]
@@ -509,6 +520,14 @@ impl MouseAction {
         Some(vec![b])
     }
 }
+/// The reports for several settings, in order. None if there are none or any is invalid.
+pub fn mouse_reports(actions: &[MouseAction]) -> Option<Vec<[u8; 65]>> {
+    let all: Vec<_> = actions
+        .iter()
+        .map(MouseAction::reports)
+        .collect::<Option<_>>()?;
+    (!all.is_empty()).then(|| all.concat())
+}
 #[cfg(test)]
 mod mouse_settings_tests {
     use super::*;
@@ -607,6 +626,19 @@ mod mouse_settings_tests {
     }
 }
 #[cfg(test)]
+mod mouse_batch_tests {
+    use super::*;
+    #[test]
+    fn several_settings_go_out_together_or_not_at_all() {
+        let (poll, debounce) = (MouseAction::Polling(500), MouseAction::Debounce(8));
+        let both = mouse_reports(&[poll.clone(), debounce.clone()]).unwrap();
+        let one_by_one = [poll.reports().unwrap(), debounce.reports().unwrap()].concat();
+        assert_eq!(both, one_by_one);
+        assert!(mouse_reports(&[poll, MouseAction::Debounce(33)]).is_none());
+        assert!(mouse_reports(&[]).is_none());
+    }
+}
+#[cfg(test)]
 mod keyboard_save_tests {
     use super::*;
     #[test]
@@ -641,6 +673,9 @@ mod keyboard_save_tests {
         // Replies seen in the capture.
         assert!(hyperx_ack(&r[0], &[0x94, 3, 0, 2, 0xec, 0xac]));
         assert!(!hyperx_ack(&r[0], &[0x94, 1, 0, 2, 0xec, 0xac]));
-        assert!(hyperx_ack(&hyperx_table_read(1, 1), &[0x30, 1, 1, 0x3c, 0, 0]));
+        assert!(hyperx_ack(
+            &hyperx_table_read(1, 1),
+            &[0x30, 1, 1, 0x3c, 0, 0]
+        ));
     }
 }

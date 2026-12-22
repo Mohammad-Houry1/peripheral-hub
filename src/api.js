@@ -1,12 +1,14 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { defaultConfig, emptyReading } from "./devices";
+import hardware from "./hardware.json";
 export const desktop = isTauri();
 const now = () => Math.floor(Date.now() / 1000);
 const demo = {
   config: { ...defaultConfig },
   snapshot: {
     mouse: {
+      model: hardware.mouse[0].name,
       present: true,
       percent: 72,
       cable: false,
@@ -14,6 +16,7 @@ const demo = {
       updated: now(),
     },
     headset: {
+      model: hardware.headset[0].name,
       present: true,
       percent: 38,
       cable: false,
@@ -24,9 +27,20 @@ const demo = {
       ...emptyReading,
       present: true,
       status: "Wired USB • no battery",
+      model: hardware.keyboard[0].name,
     },
-    board: { ...emptyReading, present: true, status: "On" },
-    gpu: { ...emptyReading, present: true, status: "On" },
+    board: {
+      ...emptyReading,
+      present: true,
+      status: "On",
+      model: hardware.board[0].name,
+    },
+    gpu: {
+      ...emptyReading,
+      present: true,
+      status: "On",
+      model: hardware.gpu[0].name,
+    },
     message: "Demo hardware data",
     mouse_est: 14.5,
     headset_est: 7.2,
@@ -61,7 +75,7 @@ function previewResult(title, body) {
   addNotice(title, body);
   window.dispatchEvent(
     new CustomEvent("hub-preview-result", {
-      detail: { text: `${title}: ${body}`, error: false },
+      detail: { title, text: `${title}: ${body}`, error: false },
     }),
   );
 }
@@ -84,9 +98,10 @@ export const api = {
             "Preview refresh completed (simulated).",
           ),
         ),
-  mouseWrite: (action) =>
+  // `actions` is a list like [{ Polling: 500 }, { Debounce: 8 }], written in one go.
+  mouseWrite: (actions) =>
     desktop
-      ? invoke("write_mouse", { action, confirmed: true })
+      ? invoke("write_mouse", { actions, confirmed: true })
       : Promise.resolve(
           previewResult(
             "Mouse settings",
@@ -98,7 +113,7 @@ export const api = {
       ? invoke("set_headset_standby", { minutes, confirmed: true })
       : Promise.resolve(
           previewResult(
-            "Razer Barracuda X",
+            "Headset settings",
             "Preview only — no hardware command sent.",
           ),
         ),
@@ -185,7 +200,7 @@ export const api = {
     desktop
       ? invoke("quit")
       : Promise.reject(new Error("Exit is available in the desktop version.")),
-  // onChange: state changed. onResult({ text, error }): how a hardware command turned out.
+  // onChange: state changed. onResult({ title, text, error }): how a hardware command turned out.
   subscribe: (onChange, onResult) => {
     if (desktop) {
       const offs = [

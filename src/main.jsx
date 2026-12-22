@@ -8,6 +8,8 @@ const theme = createTheme({
   fontFamily: "Inter, Segoe UI, system-ui, sans-serif",
   primaryColor: "lime",
   defaultRadius: "md",
+  // Dark text on lime buttons; white is too faint there.
+  autoContrast: true,
   colors: {
     dark: [
       "#edf2ef",
@@ -25,6 +27,11 @@ const theme = createTheme({
   components: {
     Button: { defaultProps: { radius: "md" } },
     Paper: { defaultProps: { radius: "lg" } },
+    ColorInput: {
+      defaultProps: {
+        eyeDropperButtonProps: { "aria-label": "Pick a color from the screen" },
+      },
+    },
     Switch: { defaultProps: { color: "lime" } },
   },
 });

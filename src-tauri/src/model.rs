@@ -77,7 +77,7 @@ pub struct Config {
     pub keys: BTreeMap<u8, String>,
     /// Mirror keyboard lighting onto the mouse's onboard lighting whenever it changes.
     pub sync_mouse: bool,
-    /// Control the motherboard's lighting while the app runs, one entry per BOARD_ZONES.
+    /// Control the motherboard's lighting while the app runs, one entry per zone of this board.
     pub board_rgb: bool,
     /// Control the graphics card's light while the app runs.
     pub gpu_rgb: bool,
@@ -124,8 +124,8 @@ impl Config {
         }
         self.kb_speed = self.kb_speed.min(100);
         self.keys.retain(|k, v| *k < 94 && rgb(v).is_some());
-        self.zones
-            .resize_with(crate::protocol::BOARD_ZONES.len(), Zone::default);
+        let zones = crate::hardware::board().map_or(6, |b| b.zones.len());
+        self.zones.resize_with(zones, Zone::default);
         for z in self.zones.iter_mut().chain([&mut self.gpu]) {
             if !ZONE_EFFECTS.contains(&z.effect.as_str()) {
                 z.effect = "static".into();
@@ -237,6 +237,8 @@ pub fn now() -> u64 {
 }
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Reading {
+    /// Its name in hardware.json, once found.
+    pub model: Option<&'static str>,
     pub present: bool,
     pub percent: Option<u8>,
     pub cable: Option<bool>,

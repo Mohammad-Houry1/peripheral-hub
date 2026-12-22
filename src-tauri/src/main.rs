@@ -2,6 +2,7 @@
 #[cfg(windows)]
 mod devices;
 mod gpu;
+mod hardware;
 mod model;
 mod protocol;
 #[cfg(windows)]

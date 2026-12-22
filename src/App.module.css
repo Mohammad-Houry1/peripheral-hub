@@ -759,7 +759,7 @@
 }
 .fourFields {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
   gap: 10px;
   margin: 12px 0 15px;
 }
@@ -831,32 +831,6 @@
 .sliderLabel span {
   color: #b9f77f;
 }
-.lightingDevice {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  height: 172px;
-  border-radius: 13px;
-  background: #e5ebe2;
-  overflow: hidden;
-  margin-bottom: 17px;
-  color: #40503c;
-  position: relative;
-}
-.lightingDevice img {
-  height: 140px;
-  width: 100%;
-  object-fit: contain;
-  mix-blend-mode: multiply;
-  padding: 8px;
-}
-.lightingDevice span {
-  font-size: 10px;
-  letter-spacing: 1.5px;
-  font-weight: 750;
-  margin-bottom: 9px;
-}
 .profileList {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -911,6 +885,36 @@
 }
 .overlay {
   display: none;
+}
+.saveRow > .note {
+  margin: 0;
+  align-self: center;
+}
+.lightGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pcLights {
+  margin-bottom: 16px;
+}
+.fullRow {
+  margin-top: 20px;
+}
+/* The one message on screen. It sits over the page, so nothing moves. */
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  max-width: 400px;
+  z-index: 150;
+}
+
+/* Room for "Hide to tray" at the smallest window height. */
+@media (max-height: 700px) {
+  .sideBottom {
+    padding-top: 6px;
+  }
 }
 @media (min-width: 1450px) {
   .productImage {
@@ -1068,9 +1072,6 @@
   .profileList {
     grid-template-columns: 1fr;
   }
-  .fourFields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .demoBanner {
     font-size: 11px;
   }
@@ -1100,10 +1101,6 @@
 .productImage[data-device="keyboard"] img {
   transform: scale(1.14);
   padding: 6px 8px;
-}
-.lightingDevice img {
-  height: 144px;
-  transform: scale(1.13);
 }
 .keyboard {
   container-type: inline-size;

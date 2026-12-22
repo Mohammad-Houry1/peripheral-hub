@@ -12,7 +12,44 @@ What the Rust backend sends to each device, where each command comes from, and w
 
 The app never invents battery numbers, and a successful transfer isn't proof that a device changed its setting. If a live keyboard write fails, for example after a replug, the app reconnects at the next scan.
 
-Not implemented: mouse button remapping, keyboard key remapping, macros, per-profile mouse settings, headset volume, EQ and mic controls, and any other hardware (motherboard, GPU, fans, monitors, controllers). Firmware updates and receiver pairing are out of scope. Keep the manufacturer apps installed for these.
+Not implemented: mouse button remapping, keyboard key remapping, macros, per-profile mouse settings, headset volume, EQ and mic controls, and any other hardware (fans, monitors, controllers, other motherboards and graphics cards). Firmware updates and receiver pairing are out of scope. Keep the manufacturer apps installed for these.
+
+## Adding a device
+
+Supported hardware is listed in `src/hardware.json`. The Rust worker and the dashboard both read it, and each PC only shows what it has. A model that works like one already listed needs an entry there and nothing else: it gets every feature its kind has, such as battery, alerts, history, DPI, lighting, sync and profiles.
+
+| Kind | An entry is enough if | What to fill in |
+| --- | --- | --- |
+| `mouse` | It speaks the same Glorious protocol, with 65-byte feature reports on interface 2 | `wired` and `wireless` USB IDs |
+| `headset` | It speaks the Razer Barracuda protocol on interface 3 | `usb` ID of the receiver, `ratedHours` from the maker (optional) |
+| `keyboard` | It speaks the HyperX Alloy protocol and has the same 87-key layout | `usb` ID |
+| `board` | It's a Gigabyte board with the IT5711 chip (048D:5711) | `name` exactly as Windows reports it, and its `zones` with their `led` index |
+| `gpu` | It's a Gigabyte card with an RGB Fusion 2 light on port 1 | `pci` and `subsystem` IDs, and the light's I2C `address` in hex |
+
+1. **Get the IDs on that PC**, in PowerShell:
+
+   ```powershell
+   Get-PnpDevice -PresentOnly | Where-Object InstanceId -match '^(USB|HID)\\VID' | Select-Object FriendlyName, InstanceId
+   (Get-CimInstance Win32_BaseBoard).Product
+   (Get-CimInstance Win32_VideoController).PNPDeviceID
+   ```
+
+   `VID_258A&PID_2023` is written `258A:2023`. For a card, `VEN_10DE&DEV_2484&SUBSYS_404E1458` is `pci` `10DE:2484` and `subsystem` `1458:404E` (the last two parts swap places).
+2. **Check that it works the same way.** Look the exact model up in [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB)'s source, which also lists each Gigabyte board's zones and each card's I2C address. Don't guess: a wrong entry sends commands to the wrong part.
+3. **Add the entry.** `image` is a PNG in `src/assets`; without one the page shows an icon.
+4. **Test it.** `cargo test` in `src-tauri` checks the list, and `cargo test this_pc -- --ignored --nocapture` prints what the app recognizes without sending anything. Then try each feature on the device itself.
+
+A device that speaks another protocol needs code too:
+
+| Feature | Where |
+| --- | --- |
+| Mouse battery, settings and lighting | `mouse_read` and `mouse_write` in `devices.rs`, `MouseAction` and `mouse_reports` in `protocol.rs` |
+| Headset battery and auto power-off | `Headset` in `devices.rs` |
+| Live keyboard lighting and saving to the keyboard | `Kb`, `keyboard_send` and `keyboard_save` in `devices.rs`, `hyperx_frames` in `protocol.rs`, and for another layout `HYPERX_KEYS` in `protocol.rs` and `keyboardRows` in `src/devices.js` |
+| Motherboard lights | `Board` in `devices.rs` |
+| Graphics card light | `Light` in `gpu.rs` |
+
+Give such an entry a `driver` field in `hardware.json` and `hardware.rs`, and pick the code by it in those places. Alerts, history, profiles, effects and the pages work from the readings and colors, so they don't change.
 
 ## Protocol research and acknowledgments
 
@@ -105,7 +142,7 @@ Recorded with USBPcap while each app saved settings. The raw recording was delet
 
 ## Motherboard lighting (ITE IT5711, 048D:5711)
 
-The owner's Gigabyte Z890 EAGLE WIFI7 PLUS. Usage page FF89, usage 00CC, 64-byte feature reports starting with `CC`. The chip answered `CC 60` with "IT5711-GIGABYTE V0.0.34.3" on 2026-12-22. Commands and zone layout come from OpenRGB, which lists this exact board. The owner saw every light turn green on 2026-12-22, so the commands work; the order of red and blue isn't confirmed yet.
+The owner's Gigabyte Z890 EAGLE WIFI7 PLUS. Other Gigabyte boards use the same chip with other zones, so the app only controls boards listed by name in `src/hardware.json`. Usage page FF89, usage 00CC, 64-byte feature reports starting with `CC`. The chip answered `CC 60` with "IT5711-GIGABYTE V0.0.34.3" on 2026-12-22. Commands and zone layout come from OpenRGB, which lists this exact board. The owner saw every light turn green on 2026-12-22, so the commands work; the order of red and blue isn't confirmed yet.
 
 | Zone | LED index | Report |
 |---|---|---|

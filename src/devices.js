@@ -1,40 +1,28 @@
-import mouse from "./assets/mouse.png";
-import keyboard from "./assets/keyboard.png";
-import headset from "./assets/headset.png";
 import { Mouse, Keyboard, Headphones } from "lucide-react";
-export const devices = [
-  {
-    id: "mouse",
-    name: "Model D Wireless",
-    brand: "Glorious",
-    connection: "2.4 GHz / USB",
-    image: mouse,
-    icon: Mouse,
-    accent: "#b9f77f",
-    battery: true,
-  },
-  {
-    id: "headset",
-    name: "Barracuda X",
-    brand: "Razer",
-    connection: "2.4 GHz receiver",
-    image: headset,
-    icon: Headphones,
-    accent: "#8dbafb",
-    battery: true,
-    ratedHours: 50, // Razer's rated runtime for the Barracuda X (2022)
-  },
-  {
-    id: "keyboard",
-    name: "Alloy Origins Core",
-    brand: "HyperX",
-    connection: "Wired USB-C",
-    image: keyboard,
-    icon: Keyboard,
-    accent: "#eac6f7",
-    battery: false,
-  },
-];
+import hardware from "./hardware.json";
+
+const images = import.meta.glob("./assets/*.png", {
+  eager: true,
+  import: "default",
+});
+// What the app controls, by kind. The models it knows are in hardware.json.
+const kinds = {
+  mouse: { icon: Mouse, accent: "#b9f77f", battery: true },
+  headset: { icon: Headphones, accent: "#8dbafb", battery: true },
+  keyboard: { icon: Keyboard, accent: "#eac6f7", battery: false },
+  board: {},
+  gpu: {},
+};
+// Everything known about this PC's hardware: { mouse: {...}, board: {...} }, from { mouse: "name" }.
+export const describe = (names) =>
+  Object.fromEntries(
+    Object.keys(kinds).flatMap((id) => {
+      const model = hardware[id].find((m) => m.name === names[id]);
+      if (!model) return [];
+      const image = images[`./assets/${model.image}`];
+      return [[id, { id, ...kinds[id], ...model, image }]];
+    }),
+  );
 export const emptyReading = {
   present: false,
   percent: null,
@@ -42,15 +30,6 @@ export const emptyReading = {
   status: "Waiting for hardware scan",
   updated: 0,
 };
-// Motherboard lighting zones, in the order of BOARD_ZONES in protocol.rs.
-export const boardZones = [
-  { name: "Header 1", hint: "Addressable RGB header" },
-  { name: "Header 2", hint: "Addressable RGB header" },
-  { name: "Header 3", hint: "Addressable RGB header" },
-  { name: "RGB strip header", hint: "12 V header, one color at a time" },
-  { name: "Chipset", hint: "Light on the board" },
-  { name: "I/O cover", hint: "Light above the rear ports" },
-];
 const defaultZone = {
   sync: true,
   effect: "static",
@@ -75,7 +54,7 @@ export const defaultConfig = {
   keys: {},
   sync_mouse: false,
   board_rgb: false,
-  zones: boardZones.map(() => ({ ...defaultZone })),
+  zones: hardware.board[0].zones.map(() => ({ ...defaultZone })),
   gpu_rgb: false,
   gpu: { ...defaultZone },
   profiles: [

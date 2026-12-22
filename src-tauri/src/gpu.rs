@@ -1,5 +1,6 @@
-//! The light on the owner's Gigabyte RTX 3070 Eagle OC, reached over the card's I2C bus through NVAPI.
-//! Address and commands come from OpenRGB, which lists this exact card. Never send 0xAA: it saves to the card.
+//! The light on Gigabyte graphics cards, reached over the card's I2C bus through NVAPI. Only cards in
+//! hardware.json are touched. Commands come from OpenRGB. Never send 0xAA: it saves to the card.
+use crate::hardware::{Card, HARDWARE};
 use std::{
     ffi::c_void,
     mem, ptr,
@@ -8,10 +9,6 @@ use std::{
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
-
-const DEVICE: u32 = 0x2484_10DE;
-const SUBSYSTEM: u32 = 0x404E_1458;
-const ADDRESS: u8 = 0x63;
 
 /// NV_I2C_INFO, version 3.
 #[repr(C)]
@@ -34,6 +31,7 @@ type Transfer = unsafe extern "C" fn(Handle, *mut I2c, *mut u32) -> i32;
 
 pub struct Light {
     card: Handle,
+    model: &'static Card,
     write: Transfer,
     read: Transfer,
     /// Color last sent, and when.
@@ -41,7 +39,11 @@ pub struct Light {
 }
 
 impl Light {
-    /// Finds this exact card and checks that its lighting chip answers. Changes no color.
+    /// The listed card in this PC, if there is one. Sends nothing to it.
+    pub fn detect() -> Option<&'static Card> {
+        Self::find().map(|light| light.model)
+    }
+    /// Finds a listed card and checks that its lighting chip answers. Changes no color.
     pub fn open() -> Option<Self> {
         let light = Self::find()?;
         light.send([0xAB, 0, 0, 0])?;
@@ -76,13 +78,18 @@ impl Light {
             if init() != 0 || list(cards.as_mut_ptr(), &mut count) != 0 {
                 return None;
             }
-            let card = cards.into_iter().take(count as usize).find(|&card| {
+            let (card, model) = cards.into_iter().take(count as usize).find_map(|card| {
                 let (mut device, mut sub, mut rev, mut ext) = (0, 0, 0, 0);
-                ids(card, &mut device, &mut sub, &mut rev, &mut ext) == 0
-                    && (device, sub) == (DEVICE, SUBSYSTEM)
+                if ids(card, &mut device, &mut sub, &mut rev, &mut ext) != 0 {
+                    return None;
+                }
+                let mut list = HARDWARE.gpu.iter();
+                list.find(|c| (c.pci.pci(), c.subsystem.pci()) == (device, sub))
+                    .map(|model| (card, model))
             })?;
             Some(Self {
                 card,
+                model,
                 write,
                 read,
                 shown: None,
@@ -96,7 +103,7 @@ impl Light {
             version: mem::size_of::<I2c>() as u32 | 3 << 16,
             display_mask: 0,
             is_ddc_port: 0,
-            address: ADDRESS << 1,
+            address: self.model.address << 1,
             register: &mut register,
             register_len: 0,
             data: &mut value,

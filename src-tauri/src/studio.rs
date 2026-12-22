@@ -1,7 +1,7 @@
 use crate::{
     devices::{self, Command, Event, Snapshot},
     model::{self, Config, Sample},
-    protocol::MouseAction,
+    protocol::{mouse_reports, MouseAction},
 };
 use serde::Serialize;
 use std::{
@@ -30,6 +30,8 @@ struct Notice {
 /// How a command turned out, for the open dashboard.
 #[derive(Clone, Serialize)]
 struct Outcome {
+    /// Which command this answers, e.g. "Mouse settings".
+    title: &'static str,
     text: String,
     error: bool,
 }
@@ -216,15 +218,19 @@ fn refresh_devices(hub: State<'_, Hub>) -> Result<(), String> {
     hub.tx.send(Command::Refresh).map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn write_mouse(hub: State<'_, Hub>, action: MouseAction, confirmed: bool) -> Result<(), String> {
+fn write_mouse(
+    hub: State<'_, Hub>,
+    actions: Vec<MouseAction>,
+    confirmed: bool,
+) -> Result<(), String> {
     if !confirmed {
         return Err("Explicit confirmation required".into());
     }
-    if action.reports().is_none() {
+    if mouse_reports(&actions).is_none() {
         return Err("Invalid or unsupported mouse setting".into());
     }
     hub.tx
-        .send(Command::MouseWrite(action))
+        .send(Command::MouseWrite(actions))
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -398,6 +404,27 @@ fn battery_icon(percent: u8, color: [u8; 3]) -> Vec<u8> {
     }
     px
 }
+/// A battery level for the tray tooltip.
+fn level(r: &model::Reading, last: Option<&Sample>) -> String {
+    match (r.percent, r.cable, last) {
+        (Some(v), Some(true), _) => format!("{v}% (cable in)"),
+        (Some(v), ..) => format!("{v}%"),
+        (None, _, Some(s)) => format!("{}% (last known)", s.percent),
+        _ => "?".into(),
+    }
+}
+/// The tray tooltip: the battery of each device this PC has.
+fn tooltip(s: &Snapshot) -> String {
+    [
+        ("Mouse", &s.mouse, &s.mouse_last),
+        ("Headset", &s.headset, &s.headset_last),
+    ]
+    .into_iter()
+    .filter(|(_, r, last)| r.present || last.is_some())
+    .fold("Peripheral Hub".into(), |text, (name, r, last)| {
+        format!("{text} | {name} {}", level(r, last.as_ref()))
+    })
+}
 /// The battery the tray icon shows: the lowest one, looking at devices off the cable first.
 fn tray_battery(s: &Snapshot, c: &Config) -> Option<(u8, [u8; 3])> {
     let (charging, percent) = [&s.mouse, &s.headset]
@@ -552,16 +579,7 @@ pub fn run() -> tauri::Result<()> {
                 while let Ok(event) = events_rx.recv() {
                     match event {
                         Event::Snapshot(s) => {
-                            let level = |r: &model::Reading| match (r.percent, r.cable) {
-                                (Some(v), Some(true)) => format!("{v}% (cable in)"),
-                                (Some(v), _) => format!("{v}%"),
-                                _ => "?".into(),
-                            };
-                            let hint = format!(
-                                "Peripheral Hub | Mouse {} | Headset {}",
-                                level(&s.mouse),
-                                level(&s.headset)
-                            );
+                            let hint = tooltip(&s);
                             let mut battery = None;
                             if let Ok(mut d) = data.lock() {
                                 battery = tray_battery(&s, &d.config);
@@ -593,7 +611,7 @@ pub fn run() -> tauri::Result<()> {
                             let body = result.unwrap_or_else(|e| e);
                             // An open dashboard shows the result itself.
                             let text = format!("{title}: {body}");
-                            let _ = handle.emit("hub-result", Outcome { text, error });
+                            let _ = handle.emit("hub-result", Outcome { title, text, error });
                             let toast = !muted(&data) && !dashboard_open(&handle);
                             let kind = if error { "warning" } else { "info" };
                             push_notice(&handle, &data, kind, title.into(), body, toast)
@@ -642,6 +660,28 @@ pub fn run() -> tauri::Result<()> {
 mod tray_tests {
     use super::*;
     use crate::model::Reading;
+    #[test]
+    fn tooltip_level() {
+        let last = crate::model::Sample {
+            time: 1,
+            device: "mouse".into(),
+            percent: 67,
+            cable: Some(false),
+        };
+        let live = |percent, cable| Reading {
+            percent,
+            cable,
+            ..Default::default()
+        };
+        assert_eq!(level(&live(Some(70), Some(false)), Some(&last)), "70%");
+        assert_eq!(level(&live(Some(70), Some(true)), None), "70% (cable in)");
+        assert_eq!(level(&live(None, None), Some(&last)), "67% (last known)");
+        assert_eq!(level(&live(None, None), None), "?");
+        let mut s = Snapshot::default();
+        assert_eq!(tooltip(&s), "Peripheral Hub");
+        s.mouse_last = Some(last);
+        assert_eq!(tooltip(&s), "Peripheral Hub | Mouse 67% (last known)");
+    }
     #[test]
     fn icon_shows_the_battery_that_needs_charging() {
         let c = Config::default(); // low 20, critical 10
