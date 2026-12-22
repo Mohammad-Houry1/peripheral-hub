@@ -1,0 +1,677 @@
+use crate::{
+    devices::{self, Command, Event, Snapshot},
+    model::{self, Config, Sample},
+    protocol::MouseAction,
+};
+use serde::Serialize;
+use std::{
+    fs,
+    io::Write,
+    sync::{mpsc, Arc, Mutex},
+    thread,
+};
+use tauri::{
+    image::Image,
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
+};
+
+const ICON: &[u8] = include_bytes!("../icons/icon.png");
+
+#[derive(Clone, Serialize)]
+struct Notice {
+    time: u64,
+    title: String,
+    body: String,
+    /// "battery", "device", "warning" or "info".
+    kind: String,
+}
+/// How a command turned out, for the open dashboard.
+#[derive(Clone, Serialize)]
+struct Outcome {
+    text: String,
+    error: bool,
+}
+#[derive(Clone, Serialize)]
+struct Dashboard {
+    config: Config,
+    snapshot: Snapshot,
+    notices: Vec<Notice>,
+}
+struct Hub {
+    data: Arc<Mutex<Dashboard>>,
+    tx: mpsc::Sender<Command>,
+    worker: Mutex<Option<thread::JoinHandle<()>>>,
+}
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+/// Sets (Some) or deletes (None) a string value under HKCU, creating the key if needed.
+fn reg_set(path: &str, name: &str, value: Option<&str>) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::*;
+    unsafe {
+        let mut key = std::ptr::null_mut();
+        let p = wide(path);
+        let err = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            p.as_ptr(),
+            0,
+            std::ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            std::ptr::null(),
+            &mut key,
+            std::ptr::null_mut(),
+        );
+        if err != 0 {
+            return Err(format!("registry error {err}"));
+        }
+        let n = wide(name);
+        let err = match value {
+            Some(v) => {
+                let v = wide(v);
+                RegSetValueExW(
+                    key,
+                    n.as_ptr(),
+                    0,
+                    REG_SZ,
+                    v.as_ptr() as *const u8,
+                    (v.len() * 2) as u32,
+                )
+            }
+            None => RegDeleteValueW(key, n.as_ptr()),
+        };
+        RegCloseKey(key);
+        if err == 0 || value.is_none() && err == 2 {
+            Ok(())
+        } else {
+            Err(format!("registry error {err}"))
+        }
+    }
+}
+fn autostart(enable: bool) -> Result<(), String> {
+    let cmd = if enable {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        Some(format!("\"{}\" --tray", exe.display()))
+    } else {
+        None
+    };
+    reg_set(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "PeripheralHub",
+        cmd.as_deref(),
+    )
+    .map_err(|e| format!("Startup {e}"))
+}
+/// Registers our AppUserModelID so toasts show "Peripheral Hub" and our icon instead of
+/// "Windows PowerShell" (what Tauri's notification plugin used for any build run from target\).
+// ponytail: the key outlives an uninstall; add NSIS uninstall cleanup if that matters.
+fn register_toast_identity(app: &AppHandle) {
+    let icon = model::root().join("toast-icon.png");
+    let _ = fs::write(&icon, ICON);
+    let key = format!(
+        "Software\\Classes\\AppUserModelId\\{}",
+        app.config().identifier
+    );
+    let _ = reg_set(&key, "DisplayName", Some("Peripheral Hub"));
+    let _ = reg_set(&key, "IconUri", Some(&icon.display().to_string()));
+}
+/// Logs a notice for the Activity page and, if `toast` is set, also shows it in Windows.
+fn push_notice(
+    app: &AppHandle,
+    data: &Arc<Mutex<Dashboard>>,
+    kind: &str,
+    title: String,
+    body: String,
+    toast: bool,
+) {
+    let notice = Notice {
+        time: model::now(),
+        title,
+        body,
+        kind: kind.into(),
+    };
+    if let Ok(mut d) = data.lock() {
+        d.notices.insert(0, notice.clone());
+        d.notices.truncate(100);
+    }
+    if let Ok(mut f) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(model::root().join("notifications.log"))
+    {
+        let _ = writeln!(
+            f,
+            "{} | {} | {} | {}",
+            notice.time, notice.title, notice.body, notice.kind
+        );
+    }
+    let _ = app.emit("hub-changed", ());
+    if !toast {
+        return;
+    }
+    let _ = tauri_winrt_notification::Toast::new(&app.config().identifier)
+        .title(&notice.title)
+        .text1(&notice.body)
+        .on_activated({
+            let app = app.clone();
+            move |_| {
+                let _ = open_window(&app);
+                Ok(())
+            }
+        })
+        .show();
+}
+fn muted(data: &Mutex<Dashboard>) -> bool {
+    data.lock().is_ok_and(|d| d.config.quiet)
+}
+fn dashboard_open(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|w| !w.is_minimized().unwrap_or(false))
+}
+#[tauri::command]
+fn dashboard(hub: State<'_, Hub>) -> Result<Dashboard, String> {
+    hub.data
+        .lock()
+        .map(|x| x.clone())
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn save_settings(app: AppHandle, config: Config, confirmed: bool) -> Result<Config, String> {
+    apply_config(&app, config, confirmed)
+}
+/// Saves the settings and hands them to the worker, the tray menu and the open dashboard.
+fn apply_config(app: &AppHandle, mut config: Config, confirmed: bool) -> Result<Config, String> {
+    let hub = app.state::<Hub>();
+    config.validate();
+    let mut d = hub.data.lock().map_err(|e| e.to_string())?;
+    if !confirmed
+        && ((config.headset_queries && !d.config.headset_queries)
+            || (config.keyboard_rgb && !d.config.keyboard_rgb)
+            || (config.sync_mouse && !d.config.sync_mouse)
+            || (config.board_rgb && !d.config.board_rgb)
+            || (config.gpu_rgb && !d.config.gpu_rgb))
+    {
+        return Err("Confirm the experimental controls before enabling them.".into());
+    }
+    if config.startup != d.config.startup || config.startup {
+        autostart(config.startup)?
+    }
+    model::save_config(&model::root().join("settings.json"), &config).map_err(|e| e.to_string())?;
+    hub.tx
+        .send(Command::Settings(config.clone()))
+        .map_err(|e| e.to_string())?;
+    d.config = config.clone();
+    // The tray menu is built on the main thread, which may be waiting for this lock.
+    drop(d);
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("hub-tray"), tray_menu(app, &config)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+    let _ = app.emit("hub-changed", ());
+    Ok(config)
+}
+#[tauri::command]
+fn refresh_devices(hub: State<'_, Hub>) -> Result<(), String> {
+    hub.tx.send(Command::Refresh).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn write_mouse(hub: State<'_, Hub>, action: MouseAction, confirmed: bool) -> Result<(), String> {
+    if !confirmed {
+        return Err("Explicit confirmation required".into());
+    }
+    if action.reports().is_none() {
+        return Err("Invalid or unsupported mouse setting".into());
+    }
+    hub.tx
+        .send(Command::MouseWrite(action))
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn set_headset_standby(hub: State<'_, Hub>, minutes: u8, confirmed: bool) -> Result<(), String> {
+    if !confirmed {
+        return Err("Explicit confirmation required".into());
+    }
+    if crate::protocol::standby_set(minutes).is_none() {
+        return Err("Unsupported headset setting".into());
+    }
+    hub.tx
+        .send(Command::HeadsetStandby(minutes))
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn save_keyboard(
+    hub: State<'_, Hub>,
+    profile: u8,
+    game_mode: bool,
+    block_alt_tab: bool,
+    confirmed: bool,
+) -> Result<(), String> {
+    if !confirmed {
+        return Err("Explicit confirmation required".into());
+    }
+    if !(1..=3).contains(&profile) {
+        return Err("Profile must be 1, 2 or 3".into());
+    }
+    let game = [block_alt_tab as u8, 0, 0, 0, game_mode as u8];
+    hub.tx
+        .send(Command::KeyboardSave(profile, game))
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn battery_history() -> Vec<Sample> {
+    let mut history: Vec<Sample> = fs::read(model::root().join("battery-history.json"))
+        .ok()
+        .and_then(|x| serde_json::from_slice(&x).ok())
+        .unwrap_or_default();
+    if history.len() > 10080 {
+        history.drain(..history.len() - 10080);
+    }
+    history
+}
+#[tauri::command]
+fn hardware_inventory() -> serde_json::Value {
+    fs::read(model::root().join("hardware-inventory.json"))
+        .ok()
+        .and_then(|x| serde_json::from_slice(&x).ok())
+        .unwrap_or(serde_json::json!([]))
+}
+#[tauri::command]
+fn test_notification(app: AppHandle, hub: State<'_, Hub>) {
+    push_notice(
+        &app,
+        &hub.data,
+        "info",
+        "Testing, testing".into(),
+        "If you can read this, alerts are working.".into(),
+        true,
+    );
+}
+#[tauri::command]
+fn open_sound() -> Result<(), String> {
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    unsafe {
+        let h = ShellExecuteW(
+            std::ptr::null_mut(),
+            wide("open").as_ptr(),
+            wide("ms-settings:sound").as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        );
+        if h as usize <= 32 {
+            Err("Could not open Windows Sound Settings".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+#[tauri::command]
+fn close_dashboard(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("main") {
+        w.destroy().map_err(|e| e.to_string())?;
+        note_closed(&app, "Closed with X or Hide to tray.");
+    }
+    Ok(())
+}
+/// Logs how the window closed, and says once per run that the app is still in the tray.
+fn note_closed(app: &AppHandle, how: &str) {
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Some(hub) = app.try_state::<Hub>() {
+        let first = !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed);
+        let body = format!("{how} Still running next to the clock; click its icon to reopen.");
+        let toast = first && !muted(&hub.data);
+        push_notice(app, &hub.data, "info", "Window closed".into(), body, toast);
+    }
+}
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0)
+}
+fn open_window(app: &AppHandle) -> tauri::Result<()> {
+    // Fresh readings every time the dashboard opens, from any path (launch, tray, second instance).
+    if let Some(hub) = app.try_state::<Hub>() {
+        let _ = hub.tx.send(Command::Refresh);
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        w.show()?;
+        w.unminimize()?;
+        w.set_focus()?;
+    } else {
+        WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            .title("Peripheral Hub")
+            .decorations(false)
+            .inner_size(1250., 880.)
+            .min_inner_size(900., 680.)
+            .center()
+            // Software rendering: the dashboard is mostly static, and WebView2's GPU process held
+            // ~170 MB for it. Tauri's default flags are repeated because this call replaces them.
+            .additional_browser_args(
+                "--disable-gpu --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
+            )
+            .build()?;
+    }
+    Ok(())
+}
+/// A 32x32 RGBA tray icon showing a battery percentage in its status color.
+fn battery_icon(percent: u8, color: [u8; 3]) -> Vec<u8> {
+    const SIZE: usize = 32;
+    // 3x5 pixel digits, one row per octal digit.
+    const DIGITS: [u16; 10] = [
+        0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717,
+    ];
+    let mut px = vec![0u8; SIZE * SIZE * 4];
+    let mut dot = |x: usize, y: usize, c: [u8; 3]| {
+        px[(y * SIZE + x) * 4..][..4].copy_from_slice(&[c[0], c[1], c[2], 255])
+    };
+    // A dark tile keeps the digits readable on light and dark taskbars.
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let edge = |v: usize| v.min(SIZE - 1 - v);
+            if edge(x) + edge(y) >= 4 {
+                dot(x, y, [17, 23, 20])
+            }
+        }
+    }
+    // (glyph, columns): the 1 in 100 is one column wide so all three digits fit.
+    let glyphs: Vec<(u16, usize)> = if percent >= 100 {
+        vec![(0o11111, 1), (DIGITS[0], 3), (DIGITS[0], 3)]
+    } else {
+        percent
+            .to_string()
+            .bytes()
+            .map(|b| (DIGITS[(b - b'0') as usize], 3))
+            .collect()
+    };
+    let columns = glyphs.iter().map(|g| g.1 + 1).sum::<usize>() - 1;
+    let (w, h) = ((30 / columns).min(5), 5);
+    let mut left = (SIZE - columns * w) / 2;
+    for (rows, cols) in glyphs {
+        for y in 0..5 * h {
+            for x in 0..cols * w {
+                if rows >> ((4 - y / h) * 3 + cols - 1 - x / w) & 1 == 1 {
+                    dot(left + x, (SIZE - 5 * h) / 2 + y, color)
+                }
+            }
+        }
+        left += (cols + 1) * w;
+    }
+    px
+}
+/// The battery the tray icon shows: the lowest one, looking at devices off the cable first.
+fn tray_battery(s: &Snapshot, c: &Config) -> Option<(u8, [u8; 3])> {
+    let (charging, percent) = [&s.mouse, &s.headset]
+        .into_iter()
+        .filter_map(|r| Some((r.cable == Some(true), r.percent?)))
+        .min()?;
+    let color = if charging || percent > c.low {
+        [185, 247, 127]
+    } else if percent > c.critical {
+        [255, 212, 59]
+    } else {
+        [255, 107, 107]
+    };
+    Some((percent, color))
+}
+fn tray_menu(app: &AppHandle, c: &Config) -> tauri::Result<Menu<tauri::Wry>> {
+    let open = MenuItem::with_id(app, "open", "Open dashboard", true, None::<&str>)?;
+    let refresh = MenuItem::with_id(app, "refresh", "Refresh peripherals", true, None::<&str>)?;
+    let profiles = Submenu::with_id(app, "profiles", "Lighting profile", c.profile_shows())?;
+    for p in &c.profiles {
+        profiles.append(&CheckMenuItem::with_id(
+            app,
+            format!("profile:{}", p.name),
+            p.name.replace('&', "&&"),
+            true,
+            p.name == c.profile,
+            None::<&str>,
+        )?)?;
+    }
+    let mute = CheckMenuItem::with_id(
+        app,
+        "mute",
+        "Mute notifications",
+        true,
+        c.quiet,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", "Exit Peripheral Hub", true, None::<&str>)?;
+    let line = PredefinedMenuItem::separator(app)?;
+    Menu::with_items(
+        app,
+        &[&open, &refresh, &line, &profiles, &mute, &line, &quit],
+    )
+}
+/// Changes the settings from the tray menu.
+fn change_config(app: &AppHandle, change: impl FnOnce(&mut Config)) {
+    let hub = app.state::<Hub>();
+    let Some(mut config) = hub.data.lock().ok().map(|d| d.config.clone()) else {
+        return;
+    };
+    change(&mut config);
+    if let Err(e) = apply_config(app, config, false) {
+        push_notice(app, &hub.data, "warning", "Settings".into(), e, true)
+    }
+}
+fn create_tray(app: &AppHandle, config: &Config) -> tauri::Result<()> {
+    let menu = tray_menu(app, config)?;
+    let icon = Image::from_bytes(ICON)?;
+    TrayIconBuilder::with_id("hub-tray")
+        .icon(icon)
+        .tooltip("Peripheral Hub")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => {
+                let _ = open_window(app);
+            }
+            "refresh" => {
+                let _ = app.state::<Hub>().tx.send(Command::Refresh);
+            }
+            "mute" => change_config(app, |c| c.quiet = !c.quiet),
+            "quit" => app.exit(0),
+            id => {
+                if let Some(name) = id.strip_prefix("profile:") {
+                    change_config(app, |c| {
+                        c.use_profile(name);
+                    })
+                }
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let _ = open_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+fn existing_notices() -> Vec<Notice> {
+    let log = fs::read_to_string(model::root().join("notifications.log")).unwrap_or_default();
+    log.lines()
+        .rev()
+        .take(100)
+        .filter_map(|line| {
+            let mut parts = line.splitn(4, " | ");
+            Some(Notice {
+                time: parts.next()?.parse().ok()?,
+                title: parts.next()?.into(),
+                body: parts.next()?.into(),
+                // Lines from older versions have no kind.
+                kind: parts.next().unwrap_or("info").into(),
+            })
+        })
+        .collect()
+}
+pub fn run() -> tauri::Result<()> {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            let _ = open_window(app);
+        }))
+        .invoke_handler(tauri::generate_handler![
+            dashboard,
+            save_settings,
+            refresh_devices,
+            write_mouse,
+            save_keyboard,
+            set_headset_standby,
+            battery_history,
+            hardware_inventory,
+            test_notification,
+            open_sound,
+            close_dashboard,
+            quit
+        ])
+        .setup(|app| {
+            fs::create_dir_all(model::root())?;
+            register_toast_identity(app.handle());
+            let config = model::load_config(&model::root().join("settings.json"));
+            let startup = config.startup;
+            create_tray(app.handle(), &config)?;
+            let data = Arc::new(Mutex::new(Dashboard {
+                config: config.clone(),
+                snapshot: Snapshot::default(),
+                notices: existing_notices(),
+            }));
+            let (tx, rx) = mpsc::channel();
+            let (events_tx, events_rx) = mpsc::channel();
+            let worker = thread::spawn(move || devices::worker(config, rx, events_tx));
+            app.manage(Hub {
+                data: data.clone(),
+                tx,
+                worker: Mutex::new(Some(worker)),
+            });
+            let handle = app.handle().clone();
+            thread::spawn(move || {
+                let mut shown = None;
+                while let Ok(event) = events_rx.recv() {
+                    match event {
+                        Event::Snapshot(s) => {
+                            let level = |r: &model::Reading| match (r.percent, r.cable) {
+                                (Some(v), Some(true)) => format!("{v}% (cable in)"),
+                                (Some(v), _) => format!("{v}%"),
+                                _ => "?".into(),
+                            };
+                            let hint = format!(
+                                "Peripheral Hub | Mouse {} | Headset {}",
+                                level(&s.mouse),
+                                level(&s.headset)
+                            );
+                            let mut battery = None;
+                            if let Ok(mut d) = data.lock() {
+                                battery = tray_battery(&s, &d.config);
+                                d.snapshot = s;
+                            }
+                            if let Some(tray) = handle.tray_by_id("hub-tray") {
+                                let _ = tray.set_tooltip(Some(hint));
+                                if battery != shown {
+                                    let icon = match battery {
+                                        Some((percent, color)) => Some(Image::new_owned(
+                                            battery_icon(percent, color),
+                                            32,
+                                            32,
+                                        )),
+                                        None => Image::from_bytes(ICON).ok(),
+                                    };
+                                    let _ = tray.set_icon(icon);
+                                    shown = battery;
+                                }
+                            }
+                            let _ = handle.emit("hub-changed", ());
+                        }
+                        Event::Alert(kind, title, body) => {
+                            let toast = !muted(&data);
+                            push_notice(&handle, &data, kind, title, body, toast)
+                        }
+                        Event::Reply(title, result) => {
+                            let error = result.is_err();
+                            let body = result.unwrap_or_else(|e| e);
+                            // An open dashboard shows the result itself.
+                            let text = format!("{title}: {body}");
+                            let _ = handle.emit("hub-result", Outcome { text, error });
+                            let toast = !muted(&data) && !dashboard_open(&handle);
+                            let kind = if error { "warning" } else { "info" };
+                            push_notice(&handle, &data, kind, title.into(), body, toast)
+                        }
+                    }
+                }
+            });
+            // The installed build takes over the login entry; dev builds leave it alone.
+            if cfg!(not(debug_assertions)) && startup {
+                let _ = autostart(true);
+            }
+            if !std::env::args().any(|a| a == "--tray") {
+                open_window(app.handle())?;
+            }
+            Ok(())
+        })
+        .on_window_event(|w, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = w.destroy();
+                note_closed(
+                    w.app_handle(),
+                    "Closed by Alt+F4, the taskbar or another program.",
+                );
+            }
+        })
+        .build(tauri::generate_context!())?;
+    app.run(|app, event| match event {
+        tauri::RunEvent::ExitRequested { code, api, .. } => {
+            if code.is_none() {
+                api.prevent_exit();
+            } else if let Some(hub) = app.try_state::<Hub>() {
+                let _ = hub.tx.send(Command::Exit);
+                if let Ok(mut worker) = hub.worker.lock() {
+                    if let Some(w) = worker.take() {
+                        let _ = w.join();
+                    }
+                }
+            }
+        }
+        _ => {}
+    });
+    Ok(())
+}
+#[cfg(test)]
+mod tray_tests {
+    use super::*;
+    use crate::model::Reading;
+    #[test]
+    fn icon_shows_the_battery_that_needs_charging() {
+        let c = Config::default(); // low 20, critical 10
+        let read = |percent, cable| Reading {
+            present: true,
+            percent,
+            cable: Some(cable),
+            ..Default::default()
+        };
+        let show = |mouse, headset| {
+            let s = Snapshot {
+                mouse,
+                headset,
+                ..Default::default()
+            };
+            tray_battery(&s, &c)
+        };
+        const GREEN: [u8; 3] = [185, 247, 127];
+        assert_eq!(show(read(None, false), read(None, false)), None);
+        assert_eq!(
+            show(read(Some(88), false), read(Some(42), false)),
+            Some((42, GREEN))
+        );
+        // The headset is already charging, so the mouse is the one to watch.
+        let (mouse, headset) = (read(Some(15), false), read(Some(5), true));
+        assert_eq!(show(mouse, headset.clone()), Some((15, [255, 212, 59])));
+        assert_eq!(show(read(None, false), headset), Some((5, GREEN)));
+        // Digits stay inside the icon at every level.
+        for p in 0..=100 {
+            assert_eq!(battery_icon(p, GREEN).len(), 32 * 32 * 4);
+        }
+    }
+}
