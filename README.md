@@ -2,12 +2,15 @@
 
 A redesigned Windows peripheral control center with a React/Mantine frontend, CSS Modules, Lucide icons and locally bundled real product photography, backed by the Rust HID worker from v0.2. The new desktop application uses Tauri 2/WebView2 instead of old Win32 form controls. Closing the dashboard destroys the webview window; the native Rust worker and tray icon stay running, with reopening from the tray. `HARDWARE.md` has memory and CPU measurements.
 
-## Windows quick start
+## Download
+
+Get the Windows installer from the [latest release](https://github.com/Mohammad-Houry1/peripheral-hub/releases/latest). It isn't signed, so Windows may ask you to choose **More info**, then **Run anyway**. The app only controls the hardware listed in [src/hardware.json](src/hardware.json); see `HARDWARE.md` to add more.
+
+## Build it yourself
 
 **Before starting, exit the previous Peripheral Hub v0.2 from its system-tray menu.** Closing its window is not enough. Running both versions can cause competing HID queries and conflicting settings writes. Close Glorious CORE, NGENUITY, OpenRGB and Razer utilities before testing device-specific commands; keep them installed as fallback.
 
-Prerequisites: Windows 10/11 x64, Node.js 20+, Rust stable (MSVC), Visual Studio Build Tools with Desktop development with C++, and Microsoft Edge WebView2. This is source, not an installer.
-
+Prerequisites: Windows 10/11 x64, Node.js 20+, Rust stable (MSVC), Visual Studio Build Tools with Desktop development with C++, and Microsoft Edge WebView2.
 ```powershell
 npm ci
 npm run tauri dev
