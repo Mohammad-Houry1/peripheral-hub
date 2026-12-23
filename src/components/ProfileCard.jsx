@@ -1,27 +1,27 @@
 import React from "react";
-import { Check } from "lucide-react";
 import { effectName } from "../lighting";
-import css from "../App.module.css";
+import { toMap } from "../sent";
+import LightCard from "./LightCard";
 
-export default function ProfileCard({ profile: p, active, onClick }) {
+export default function ProfileCard({ profile: p, active, onClick, children }) {
+  const { Dpi } = toMap(p.mouse);
   return (
-    <button
-      className={`${css.profileCard} ${active ? css.profileSelected : ""}`}
+    <LightCard
+      color={p.color}
+      lit={p.rgb_enabled}
+      name={p.name}
+      text={[
+        p.rgb_enabled
+          ? `${effectName(p.kb_effect)} ${p.brightness}%`
+          : "LEDs off",
+        Dpi && `${Dpi.stages[Dpi.active - 1]} DPI`,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      selected={active}
       onClick={onClick}
     >
-      <i
-        className={css.swatch}
-        style={{ background: "#" + p.color, opacity: p.rgb_enabled ? 1 : 0.25 }}
-      />
-      <span>
-        <strong>{p.name}</strong>
-        <small>
-          {p.rgb_enabled
-            ? `${effectName(p.kb_effect)} · ${p.brightness}%`
-            : "LEDs off"}
-        </small>
-      </span>
-      {active && <Check size={16} color="#b9f77f" />}
-    </button>
+      {children}
+    </LightCard>
   );
 }

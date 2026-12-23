@@ -4,6 +4,8 @@ What the Rust backend sends to each device, where each command comes from, and w
 
 ## Device IDs and implemented scope
 
+These three have a page of settings and were tried on real hardware. Everything else the app supports is in [docs/supported](docs/supported/README.md).
+
 | Device | Exact target | Integration |
 | --- | --- | --- |
 | Glorious Model D Wireless | 258A:2012 cable and 258A:2023 receiver, MI_02, vendor usage, 65-byte feature report | Battery, charge flag, RGB effects with cable and wireless brightness, 1-6 DPI stages with a color each, active stage, 125/250/500/1000 Hz, debounce 0-32 ms, sleep timeout |
@@ -12,19 +14,19 @@ What the Rust backend sends to each device, where each command comes from, and w
 
 The app never invents battery numbers, and a successful transfer isn't proof that a device changed its setting. If a live keyboard write fails, for example after a replug, the app reconnects at the next scan.
 
-Not implemented: mouse button remapping, keyboard key remapping, macros, per-profile mouse settings, headset volume, EQ and mic controls, and any other hardware (fans, monitors, controllers, other motherboards and graphics cards). Firmware updates and receiver pairing are out of scope. Keep the manufacturer apps installed for these.
+Not implemented: mouse button remapping, keyboard key remapping, macros, headset volume, EQ and mic controls, and any other kind of hardware (fans, monitors, controllers). Firmware updates and receiver pairing are out of scope. Keep the manufacturer apps installed for these.
 
 ## Adding a device
 
-Supported hardware is listed in `src/hardware.json`. The Rust worker and the dashboard both read it, and each PC only shows what it has. A model that works like one already listed needs an entry there and nothing else: it gets every feature its kind has, such as battery, alerts, history, DPI, lighting, sync and profiles.
+Every supported model is in a list in `support/`, which is built into the app. The pages in [docs/supported](docs/supported/README.md) are made from the same lists. A model that works like one already listed needs one line there and no code.
 
-| Kind | An entry is enough if | What to fill in |
+| List | One line is enough if | What to fill in |
 | --- | --- | --- |
-| `mouse` | It speaks the same Glorious protocol, with 65-byte feature reports on interface 2 | `wired` and `wireless` USB IDs |
-| `headset` | It speaks the Razer Barracuda protocol on interface 3 | `usb` ID of the receiver, `ratedHours` from the maker (optional) |
-| `keyboard` | It speaks the HyperX Alloy protocol and has the same 87-key layout | `usb` ID |
-| `board` | It's a Gigabyte board with the IT5711 chip (048D:5711) | `name` exactly as Windows reports it, and its `zones` with their `led` index |
-| `gpu` | It's a Gigabyte card with an RGB Fusion 2 light on port 1 | `pci` and `subsystem` IDs, and the light's I2C `address` in hex |
+| `mice.json`, `keyboards.json`, `headsets.json` | Its lights or battery work like those of a listed model | `usb`: its IDs, with cable and with receiver. `light` and `battery`: copied from the model it works like. `"full": true` only for a mouse, headset or keyboard that does everything the three original devices do |
+| `motherboards.json` | It has a Gigabyte RGB Fusion 2 or MSI Mystic Light USB chip | `name` exactly as Windows reports it, `socket`, `chip`, and each light's name with its number in the chip |
+| `graphics-cards.json` | It's an NVIDIA card with the same kind of light chip as a listed one | `pci` and `subsystem` IDs, `chip`, and the chip's I2C `address` in hex |
+
+ASUS and ASRock boards and Logitech devices need no line: they tell the app what they have.
 
 1. **Get the IDs on that PC**, in PowerShell:
 
@@ -35,21 +37,21 @@ Supported hardware is listed in `src/hardware.json`. The Rust worker and the das
    ```
 
    `VID_258A&PID_2023` is written `258A:2023`. For a card, `VEN_10DE&DEV_2484&SUBSYS_404E1458` is `pci` `10DE:2484` and `subsystem` `1458:404E` (the last two parts swap places).
-2. **Check that it works the same way.** Look the exact model up in [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB)'s source, which also lists each Gigabyte board's zones and each card's I2C address. Don't guess: a wrong entry sends commands to the wrong part.
-3. **Add the entry.** `image` is a PNG in `src/assets`; without one the page shows an icon.
-4. **Test it.** `cargo test` in `src-tauri` checks the list, and `cargo test this_pc -- --ignored --nocapture` prints what the app recognizes without sending anything. Then try each feature on the device itself.
+2. **Check that it works the same way** in public research on that exact model. Don't guess: a wrong line sends commands to the wrong part.
+3. **Add the line**, then run `npm run support` to update the pages. Set `"tested": true` only after trying it on the real thing.
+4. **Test it.** `cargo test` in `src-tauri` checks the lists, and `cargo test this_pc -- --ignored --nocapture` prints what the app recognizes without sending anything. Then try each feature on the device itself.
 
-A device that speaks another protocol needs code too:
+A device that speaks another protocol needs code:
 
 | Feature | Where |
 | --- | --- |
-| Mouse battery, settings and lighting | `mouse_read` and `mouse_write` in `devices.rs`, `MouseAction` and `mouse_reports` in `protocol.rs` |
-| Headset battery and auto power-off | `Headset` in `devices.rs` |
-| Live keyboard lighting and saving to the keyboard | `Kb`, `keyboard_send` and `keyboard_save` in `devices.rs`, `hyperx_frames` in `protocol.rs`, and for another layout `HYPERX_KEYS` in `protocol.rs` and `keyboardRows` in `src/devices.js` |
-| Motherboard lights | `Board` in `devices.rs` |
-| Graphics card light | `Light` in `gpu.rs` |
+| Lights and battery of a keyboard, mouse or headset | A new `Lamp` or `Battery` in `peripherals.rs`: only the packets, with a test. Finding the device, effects, pausing for the maker's app and the pages come with it |
+| Logitech | `devices/logitech.rs` |
+| Motherboard lights | Packets in `boards.rs`, sending in `devices/board.rs` |
+| Graphics card light | `gpu.rs` |
+| Every setting of a mouse, headset or keyboard | `devices/mouse.rs`, `devices/headset.rs`, `devices/keyboard.rs` and `protocol.rs` |
 
-Give such an entry a `driver` field in `hardware.json` and `hardware.rs`, and pick the code by it in those places. Alerts, history, profiles, effects and the pages work from the readings and colors, so they don't change.
+Never send a command that saves to a device's memory from the live lighting, and never use one whose meaning isn't known.
 
 ## Protocol research and acknowledgments
 
@@ -142,7 +144,7 @@ Recorded with USBPcap while each app saved settings. The raw recording was delet
 
 ## Motherboard lighting (ITE IT5711, 048D:5711)
 
-The owner's Gigabyte Z890 EAGLE WIFI7 PLUS. Other Gigabyte boards use the same chip with other zones, so the app only controls boards listed by name in `src/hardware.json`. Usage page FF89, usage 00CC, 64-byte feature reports starting with `CC`. The chip answered `CC 60` with "IT5711-GIGABYTE V0.0.34.3" on 2026-12-22. Commands and zone layout come from OpenRGB, which lists this exact board. The owner saw every light turn green on 2026-12-22, so the commands work; the order of red and blue isn't confirmed yet.
+The owner's Gigabyte Z890 EAGLE WIFI7 PLUS. Other Gigabyte boards use the same chip with other zones, so the app only controls boards listed by name in `support/motherboards.json`. Usage page FF89, usage 00CC, 64-byte feature reports starting with `CC`. The chip answered `CC 60` with "IT5711-GIGABYTE V0.0.34.3" on 2026-12-22. Commands and zone layout come from OpenRGB, which lists this exact board. The owner saw every light turn green on 2026-12-22, so the commands work; the order of red and blue isn't confirmed yet.
 
 | Zone | LED index | Report |
 |---|---|---|
@@ -169,3 +171,14 @@ PCI 10DE:2484, subsystem 1458:404E. The lighting chip sits at I2C address 63 on 
 - Never send `AA`: it saves to the card.
 - The app writes only to this exact PCI ID, only after the identity check, and at most 10 colors a second. Four bytes take about 3 ms.
 - To repeat the identity check, run `cargo test card_answers -- --ignored` in `src-tauri`.
+
+## Other brands
+
+Added on 2026-12-23 from public research, and checked against that research by tests of every packet. **None of it has been tried on a real device yet.** The owner has none of these models.
+
+- Protocol facts come from [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), [openrazer](https://github.com/openrazer/openrazer), [HeadsetControl](https://github.com/Sapd/HeadsetControl), [libratbag](https://github.com/libratbag/libratbag) and [Solaar](https://github.com/pwr-Solaar/Solaar). The code here is the app's own.
+- The app only opens a device whose USB ID is listed (or Logitech's HID++ interface), and only sends colors after its lights are turned on under Lighting.
+- Nothing is saved on the device: no save, profile or firmware command is ever sent.
+- A brand's keyboards, mice and headsets are left alone while its own app runs: Synapse, G HUB, iCUE, SteelSeries GG or NGENUITY. OpenRGB and SignalRGB pause all of them. Only the batteries of Logitech devices are still read then.
+- Not supported: AMD graphics cards, memory (RAM) lights and boards whose lights are only on the SMBus. The last two need a driver with full access to the PC.
+- The app no longer connects to OpenRGB.

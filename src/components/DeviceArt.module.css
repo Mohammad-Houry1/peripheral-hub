@@ -1,0 +1,11 @@
+.art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 220px;
+}
+.art svg * {
+  transition:
+    fill 0.3s,
+    stroke 0.3s;
+}

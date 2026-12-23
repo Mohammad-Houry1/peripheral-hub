@@ -1,24 +1,25 @@
 import React from "react";
 import LookControls from "../../../components/LookControls";
+import Panel from "../../../components/Panel";
+import SectionTitle from "../../../components/SectionTitle";
+import SwitchRow from "../../../components/SwitchRow";
 import { sharedLook, zoneEffects } from "../../../lighting";
-import SyncRow from "./SyncRow";
-import css from "../../../App.module.css";
 
 export default function ZoneEditor({ name, config, zone, onSave }) {
-  const shared = sharedLook(config);
+  const common = sharedLook(config);
   // A synced zone shows the shared look; an effect it can't play starts from Static.
   const look = !zone.sync
     ? zone
     : {
-        ...shared,
-        effect: zoneEffects.some((e) => e.value === shared.effect)
-          ? shared.effect
+        ...common,
+        effect: zoneEffects.some((e) => e.value === common.effect)
+          ? common.effect
           : "static",
       };
   return (
-    <div className={css.subsection}>
-      <h3>{name}</h3>
-      <SyncRow
+    <Panel>
+      <SectionTitle title={name} />
+      <SwitchRow
         name="Sync with keyboard"
         aria-label={`Sync ${name} with keyboard`}
         text={
@@ -27,7 +28,7 @@ export default function ZoneEditor({ name, config, zone, onSave }) {
             : "This zone has its own look."
         }
         checked={zone.sync}
-        onChange={(e) => onSave({ sync: e.currentTarget.checked })}
+        onChange={(sync) => onSave({ sync })}
       />
       <LookControls
         look={look}
@@ -35,6 +36,6 @@ export default function ZoneEditor({ name, config, zone, onSave }) {
         effects={zoneEffects}
         onChange={(part) => onSave({ ...look, ...part, sync: false })}
       />
-    </div>
+    </Panel>
   );
 }

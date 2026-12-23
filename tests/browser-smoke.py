@@ -16,7 +16,7 @@ with sync_playwright() as p:
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
-    assert page.locator("img").count() == 3
+    assert page.locator("main [role=img]").count() == 3
     page.get_by_role("button", name="Device settings").first.click()
     page.get_by_label("Stage 1", exact=True).fill("450")
     page.get_by_role("button", name="Apply changes").click()
@@ -42,6 +42,7 @@ with sync_playwright() as p:
     # the browser, to simulate hardware answers the preview doesn't give.
     def fresh(path=None, swaps=None, storage=None):
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.set_default_timeout(5000)
 
         def swap(route):
             body = route.fetch().text()
@@ -73,20 +74,30 @@ with sync_playwright() as p:
     def sent_values_are_remembered():
         assert send_dpi(fresh()) == "550"
 
+    def standby(page, apply=True):
+        go(page, "Razer")
+        field = page.get_by_role("textbox", name="Turn off when idle")
+        if apply:
+            field.click()
+            page.get_by_role("option", name="45 minutes").click()
+            page.get_by_role("button", name="Apply", exact=True).click()
+            page.get_by_role("button", name="Confirm", exact=True).click()
+            page.get_by_role("dialog").wait_for(state="hidden")
+            page.wait_for_timeout(300)
+        go(page, "Overview")
+        go(page, "Razer")
+        return field.input_value()
+
     def failed_values_are_forgotten():
-        assert send_dpi(fresh("/src/api.js", {"error: false": "error: true"})) == "400"
+        assert standby(fresh()) == "45 minutes"
+        assert standby(fresh("/src/api.js", {"error: false": "error: true"})) != "45 minutes"
 
     def closing_early_keeps_the_value():
         # The result never arrives, as when the window closes first.
         page = fresh("/src/api.js", {"new CustomEvent(\"hub-preview-result\"": "new CustomEvent(\"lost\""})
-        go(page, "Glorious")
-        page.get_by_label("Stage 1", exact=True).fill("550")
-        page.get_by_role("button", name="Apply changes").click()
-        page.get_by_role("button", name="Confirm", exact=True).click()
-        page.get_by_role("dialog").wait_for(state="hidden")
+        standby(page)
         page.reload(wait_until="networkidle")
-        go(page, "Glorious")
-        assert page.get_by_label("Stage 1", exact=True).input_value() == "550"
+        assert standby(page, apply=False) == "45 minutes"
 
     def damaged_storage_is_ignored():
         for bad in [
@@ -139,18 +150,17 @@ with sync_playwright() as p:
         page.get_by_label("Debounce (ms)").fill("8")
         page.get_by_role("button", name="Apply changes").click()
         page.get_by_role("button", name="Confirm", exact=True).click()
-        page.get_by_text("Mouse settings: Preview only", exact=False).wait_for()
-        # Only what changed was sent, and the confirmation doesn't come back.
-        sent = lambda: json.loads(page.evaluate("localStorage.getItem('sent')"))
-        assert sent() == {"Debounce": 8}, sent()
+        # Only what changed is sent, and the confirmation doesn't come back.
+        page.get_by_text("Mouse settings: Preview only, nothing sent: Debounce", exact=True).wait_for(timeout=3000)
         page.get_by_label("Debounce (ms)").fill("9")
         page.get_by_role("button", name="Apply changes").click()
-        page.wait_for_function("localStorage.getItem('sent') === '{\"Debounce\":9}'", timeout=3000)
+        page.wait_for_timeout(300)
         assert page.get_by_role("dialog").count() == 0
-        page.get_by_role("button", name="Send all again").wait_for(timeout=3000)
+        page.get_by_role("button", name="Send all again").click(timeout=3000)
+        page.get_by_text("nothing sent: everything", exact=False).wait_for(timeout=3000)
 
     # Saving takes a moment in the real app: disk, tray menu, then a fresh read.
-    slow_save = {"demo.config = copy(config);": "await new Promise((r) => setTimeout(r, 500)); demo.config = copy(config);"}
+    slow_save = {"demo.config = copy({": "await new Promise((r) => setTimeout(r, 500)); demo.config = copy({"}
 
     def quick_changes_all_survive():
         page = fresh("/src/api.js", slow_save)
@@ -183,7 +193,10 @@ with sync_playwright() as p:
         page.get_by_label("Debounce (ms)").fill("8")
         page.get_by_role("button", name="Apply changes").dblclick()
         page.wait_for_timeout(300)
-        assert json.loads(page.evaluate("localStorage.getItem('sent')")) == {"Debounce": 8}
+        go(page, "Activity")
+        page.get_by_text("Everything", exact=True).click()
+        assert page.get_by_text("Preview only, nothing sent: Debounce", exact=True).count() == 1
+        assert page.get_by_text("nothing sent: everything", exact=False).count() == 0
 
     def undo_outlasts_other_messages():
         page = fresh()
@@ -239,7 +252,7 @@ with sync_playwright() as p:
         page = fresh()
         go(page, "Lighting")
         tabs = page.get_by_role("tab")
-        assert tabs.all_inner_texts() == ["Sync", "Keyboard", "Mouse", "Motherboard", "Graphics card"], tabs.all_inner_texts()
+        assert tabs.all_inner_texts() == ["Sync", "Keyboard", "Mouse", "Motherboard", "Graphics card", "Other devices"], tabs.all_inner_texts()
         page.get_by_role("tab", name="Keyboard").click()
         page.get_by_role("button", name="Save to profile 1").wait_for(timeout=3000)
         page.get_by_role("tab", name="Mouse").click()
@@ -254,7 +267,7 @@ with sync_playwright() as p:
 
     # A PC without the owner's keyboard, motherboard and graphics card.
     others = {
-        f'present: true,\n      status: "{status}",\n      model: hardware.{part}[0].name': f'present: false, status: "{status}"'
+        f'present: true,\n      status: "{status}",\n      model: models.{part}': f'present: false, status: "{status}"'
         for part, status in [("keyboard", "Wired USB • no battery"), ("board", "On"), ("gpu", "On")]
     }
 
@@ -264,7 +277,7 @@ with sync_playwright() as p:
         assert page.get_by_text("Alloy Origins").count() == 0
         assert page.get_by_text("Lights inside your PC").count() == 0
         go(page, "Lighting")
-        assert page.get_by_role("tab").all_inner_texts() == ["Sync", "Mouse"]
+        assert page.get_by_role("tab").all_inner_texts() == ["Sync", "Mouse", "Other devices"]
         assert page.get_by_role("switch").count() == 1
         page.get_by_role("button", name="Sync all", exact=True).click()
         page.get_by_role("button", name="Confirm", exact=True).click()
@@ -290,26 +303,197 @@ with sync_playwright() as p:
     def a_pc_with_nothing_supported():
         page = fresh("/src/api.js", {"present: true": "present: false"})
         page.get_by_text("No supported devices found").wait_for(timeout=3000)
-        page.get_by_text("Gigabyte Z890 EAGLE WIFI7 PLUS").wait_for(timeout=3000)
+        page.get_by_role("button", name="See the list").wait_for(timeout=3000)
         go(page, "Lighting")
-        page.get_by_text("No supported devices found").wait_for(timeout=3000)
-        assert page.get_by_role("tab").count() == 0
+        # Devices without a page of their own have lights too, and once on they can be synced.
+        assert page.get_by_role("tab").all_inner_texts() == ["Other devices"]
+        page.get_by_role("switch", name="Control these lights").dispatch_event("click")
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_role("tab", name="Sync").click(timeout=3000)
+        page.get_by_role("switch", name="Sync Corsair M65 RGB ULTRA", exact=True).wait_for(state="attached", timeout=3000)
 
     def a_headset_alone_has_no_lights():
-        page = fresh("/src/api.js", {**others, "model: hardware.mouse[0].name,\n      present: true": "present: false"})
+        page = fresh("/src/api.js", {**others, "model: models.mouse,\n      present: true": "present: false"})
         page.get_by_role("heading", name="Barracuda X").wait_for(timeout=3000)
         go(page, "Lighting")
-        page.get_by_text("None of your devices have lights").wait_for(timeout=3000)
+        assert page.get_by_role("tab").all_inner_texts() == ["Other devices"]
 
-    def fewer_zones_than_the_board_lists():
-        page = fresh("/src/api.js", {"config: { ...defaultConfig }": "config: { ...defaultConfig, board_rgb: true, zones: defaultConfig.zones.slice(0, 4) }"})
+    def lights_off_everywhere():
+        page = fresh()
+        page.get_by_role("button", name="All lights off").click()
+        page.get_by_text("lights are off.").wait_for(timeout=3000)
+        # It says which lights it can't turn off yet.
+        page.get_by_text("still on: motherboard, graphics card, mouse", exact=False).wait_for(timeout=3000)
+        go(page, "Glorious")
+        page.get_by_text("lights are off.").wait_for(timeout=3000)
+        assert page.get_by_role("button", name="Apply mouse lighting").is_disabled()
+        page.get_by_role("button", name="Turn lights on").first.click()
+        page.get_by_text("lights are off.").wait_for(state="hidden", timeout=3000)
+        assert page.get_by_role("button", name="Apply mouse lighting").is_enabled()
+
+    def profiles_hold_everything():
+        page = fresh()
+        page.evaluate("localStorage.setItem('mouseWrites', 'ok')")
+        go(page, "Glorious")
+        page.get_by_label("Debounce (ms)").fill("3")
+        page.get_by_role("button", name="Apply changes").click()
+        page.get_by_role("button", name="Send all again").wait_for(timeout=3000)
+        go(page, "Profiles")
+        page.get_by_label("Profile name").fill("Desk")
+        page.get_by_role("button", name="Add profile").click()
+        page.get_by_role("button", name="Rename Desk").wait_for(timeout=3000)
+        go(page, "Glorious")
+        page.get_by_label("Debounce (ms)").fill("9")
+        page.get_by_role("button", name="Apply changes").click()
+        page.get_by_role("button", name="Send all again").wait_for(timeout=3000)
+        go(page, "Lighting")
+        page.get_by_role("tab", name="Graphics card").click()
+        page.get_by_role("switch", name="Control graphics card lights").dispatch_event("click")
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        synced = page.get_by_role("switch", name="Sync Graphics card with keyboard")
+        synced.wait_for(state="attached", timeout=3000)
+        assert synced.is_checked()
+        synced.dispatch_event("click")
+        page.wait_for_timeout(200)
+
+        def seen(profile):
+            go(page, "Profiles")
+            page.get_by_role("main").get_by_role("button", name=profile).first.click()
+            page.get_by_text(f"{profile} profile on").wait_for(timeout=3000)
+            go(page, "Glorious")
+            debounce = page.get_by_label("Debounce (ms)").input_value()
+            go(page, "Lighting")
+            page.get_by_role("tab", name="Graphics card").click()
+            return debounce, synced.is_checked()
+
+        assert seen("Main") == ("3", True)
+        assert seen("Desk") == ("9", False)
+
+    def other_devices():
+        page = fresh()
+        go(page, "Lighting")
+        page.get_by_role("tab", name="Other devices").click()
+        # What is plugged in shows before anything is controlled.
+        page.get_by_text("Razer BlackWidow V3", exact=False).wait_for(timeout=3000)
+        page.get_by_role("switch", name="Control these lights").dispatch_event("click")
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_role("button", name="Razer BlackWidow V3").click(timeout=3000)
+        page.get_by_role("switch", name="Sync Razer BlackWidow V3 with keyboard").dispatch_event("click")
+        page.get_by_role("button", name="Razer BlackWidow V3 Static").wait_for(timeout=3000)
+        page.get_by_role("button", name="Corsair M65 RGB ULTRA Synced").wait_for(timeout=3000)
+        # One the app has to leave alone says why.
+        page.get_by_text("Paused: SteelSeries GG is running").wait_for(timeout=3000)
+        assert page.get_by_role("button", name="SteelSeries Rival 3").count() == 0
+        page.get_by_role("tab", name="Sync").click()
+        assert not page.get_by_role("switch", name="Sync Razer BlackWidow V3", exact=True).is_checked()
+        page.get_by_role("button", name="Sync all", exact=True).click()
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Everything synced").wait_for(timeout=3000)
+        assert page.get_by_role("switch", name="Sync Razer BlackWidow V3", exact=True).is_checked()
+
+    def a_mouse_with_only_lights_and_battery():
+        page = fresh("/src/api.js", {"model: models.mouse": "model: { brand: 'Razer', name: 'Viper Ultimate', battery: true, full: false, zones: [] }"})
+        page.get_by_role("heading", name="Viper Ultimate").wait_for(timeout=3000)
+        page.get_by_role("main").get_by_text("72%").first.wait_for(timeout=3000)
+        go(page, "Razer Viper Ultimate")
+        page.get_by_text("stay in the maker's own app", exact=False).wait_for(timeout=3000)
+        assert page.get_by_role("button", name="Send all again").count() == 0
+        assert page.get_by_text("Connection").count() == 0
+        go(page, "Lighting")
+        assert page.get_by_role("tab").all_inner_texts() == ["Sync", "Keyboard", "Motherboard", "Graphics card", "Other devices"]
+        assert page.get_by_role("switch", name="Sync Mouse").count() == 0
+
+    def a_board_that_has_not_answered_yet():
+        page = fresh("/src/api.js", {"model: models.board": "model: { ...models.board, zones: [] }", "...defaultConfig, check_updates: true": "...defaultConfig, board_rgb: true"})
+        go(page, "Lighting")
+        page.get_by_role("tab", name="Motherboard").click()
+        page.get_by_role("switch", name="Control motherboard lights").wait_for(state="attached", timeout=3000)
+
+    def hardware_remembered_by_an_older_version():
+        page = browser.new_context().new_page()
+        page.add_init_script("localStorage.setItem('parts', JSON.stringify({ mouse: 'Model D Wireless', board: 'X' }))")
+        page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+        page.get_by_role("heading", name="Model D Wireless").wait_for(timeout=3000)
+
+    latest = "Promise.resolve(`v${version}`)"
+
+    def update_notice():
+        page = fresh()
+        assert page.get_by_role("button", name="Get version").count() == 0
+        go(page, "Settings")
+        page.get_by_text("You have the newest version", exact=False).wait_for(timeout=3000)
+        page = fresh("/src/api.js", {latest: "Promise.resolve('v0.10.0')"})
+        page.get_by_role("button", name="Get version 0.10.0").wait_for(timeout=3000)
+        # Offline, or GitHub answers something else.
+        for bad in ["Promise.reject(new Error('offline'))", "Promise.resolve(undefined)", "Promise.resolve('v0.3.9')"]:
+            page = fresh("/src/api.js", {latest: bad})
+            page.wait_for_timeout(200)
+            assert page.get_by_role("button", name="Get version").count() == 0
+            assert page.get_by_role("alert").count() == 0
+
+    def updates_can_be_turned_off():
+        page = fresh("/src/api.js", {latest: "(window.asked = true, Promise.resolve('v9.0.0'))", "check_updates: true": "check_updates: false"})
+        page.wait_for_timeout(300)
+        assert page.evaluate("window.asked") is None
+
+    def backup_and_restore():
+        page = fresh()
+        go(page, "Settings")
+        page.get_by_label("Low battery (%)").fill("33")
+        page.get_by_label("Low battery (%)").blur()
+        page.get_by_text("Settings saved").wait_for(timeout=3000)
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Save a backup").click()
+        backup = download.value.path().read_bytes()
+        assert json.loads(backup)["settings"]["low"] == 33
+        page.get_by_label("Low battery (%)").fill("40")
+        page.get_by_label("Low battery (%)").blur()
+        page.wait_for_timeout(300)
+
+        def restore(data):
+            page.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": data})
+
+        for bad in [b"{", b"[]", b'{"low": 5}', b'{"app": "Peripheral Hub"}']:
+            restore(bad)
+            page.get_by_text("isn't a Peripheral Hub backup").wait_for(timeout=3000)
+            page.get_by_role("button", name="Dismiss").click()
+        restore(backup)
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Backup restored").wait_for(timeout=3000)
+        assert page.get_by_label("Low battery (%)").input_value() == "33"
+
+    def shortcuts_are_recorded():
+        page = fresh()
+        go(page, "Settings")
+        lights = page.get_by_role("button", name="All lights on or off: ")
+        lights.click()
+        page.keyboard.press("l")
+        page.get_by_text("Include Ctrl or Alt").wait_for(timeout=3000)
+        page.keyboard.press("Control+Alt+l")
+        page.get_by_text("Ctrl + Alt + L", exact=True).wait_for(timeout=3000)
+        page.get_by_role("button", name="Next profile: ").click()
+        page.keyboard.press("Control+Alt+l")
+        page.get_by_text("Already used for All lights on or off").wait_for(timeout=3000)
+        page.keyboard.press("Control+Shift+ArrowRight")
+        page.get_by_text("Ctrl + Shift + Arrow Right", exact=True).wait_for(timeout=3000)
+        page.get_by_role("button", name="Remove keys for All lights on or off").click()
+        page.get_by_text("Ctrl + Alt + L", exact=True).wait_for(state="hidden", timeout=3000)
+        go(page, "Overview")
+        go(page, "Settings")
+        page.get_by_text("Ctrl + Shift + Arrow Right", exact=True).wait_for(timeout=3000)
+
+    def only_the_zones_the_board_has():
+        page = fresh("/src/api.js", {"...defaultConfig, check_updates: true": "...defaultConfig, board_rgb: true"})
         go(page, "Lighting")
         page.get_by_role("switch", name="Sync RGB strip header").wait_for(state="attached", timeout=3000)
         page.get_by_role("tab", name="Motherboard").click()
         page.get_by_role("button", name="RGB strip header").wait_for(timeout=3000)
+        # The settings hold more zones than this board has.
+        page.get_by_role("button", name="I/O cover").wait_for(timeout=3000)
+        assert page.get_by_role("main").get_by_role("button", name="Synced").count() == 6
 
-    def a_new_model_needs_only_an_entry():
-        page = fresh("/src/hardware.json", {"Model D Wireless": "Model Z Test", "mouse.png": "none.png", "Header 1": "Fan header", "RTX 3070 Eagle OC": "Card Z Test"})
+    def another_model_of_the_same_kind():
+        page = fresh("/src/api.js", {"Model D Wireless": "Model Z Test", "Addressable header 1": "Fan header", "RTX 3070 Eagle OC": "Card Z Test"})
         page.get_by_role("heading", name="Model Z Test").wait_for(timeout=3000)
         go(page, "Glorious Model Z Test")
         page.get_by_role("button", name="Send all again").wait_for(timeout=3000)
@@ -347,9 +531,19 @@ with sync_playwright() as p:
         unplugged_hardware_stays,
         a_pc_with_nothing_supported,
         a_headset_alone_has_no_lights,
-        fewer_zones_than_the_board_lists,
-        a_new_model_needs_only_an_entry,
+        only_the_zones_the_board_has,
+        a_board_that_has_not_answered_yet,
+        a_mouse_with_only_lights_and_battery,
+        hardware_remembered_by_an_older_version,
+        another_model_of_the_same_kind,
         last_known_battery_is_shown,
+        lights_off_everywhere,
+        profiles_hold_everything,
+        other_devices,
+        update_notice,
+        updates_can_be_turned_off,
+        backup_and_restore,
+        shortcuts_are_recorded,
     ]:
         try:
             check()

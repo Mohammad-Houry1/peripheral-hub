@@ -1,7 +1,16 @@
 import { mouseEffects } from "./lighting";
 
 export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// The devices can't report most settings, so remember the last ones sent from this PC.
+// The settings store the mouse's values as [{ Polling: 500 }, { Debounce: 8 }].
+export const toMap = (list) => Object.assign({}, ...list);
+export const toList = (map) =>
+  Object.entries(map).map(([k, v]) => ({ [k]: v }));
+// The mouse's values the app knows of. Before 0.4 they were remembered in this window only.
+export const mouseValues = (config) => ({
+  ...lastSent(),
+  ...toMap(config.mouse),
+});
+// The headset can't report its power-off time, so remember the last one sent from this PC.
 // Damaged or outdated values are dropped, so the fields fall back to their defaults.
 export const lastSent = () => {
   const colors = (list) =>

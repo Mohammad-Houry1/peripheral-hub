@@ -1,7 +1,7 @@
 import React from "react";
 import { Tooltip } from "@mantine/core";
 import { Info } from "lucide-react";
-import css from "../App.module.css";
+import css from "./hinted.module.css";
 
 function Hint({ children }) {
   return (

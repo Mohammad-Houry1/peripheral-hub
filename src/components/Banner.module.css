@@ -1,0 +1,14 @@
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+.banner svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--muted);
+}

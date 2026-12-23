@@ -1,3 +1,4 @@
+use crate::protocol::MouseAction;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -7,7 +8,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// A saved keyboard lighting setup. The active one mirrors Config's live values.
+/// A saved setup: all lighting and the mouse's settings. The active one mirrors Config's live values.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
@@ -18,6 +19,47 @@ pub struct Profile {
     pub kb_effect: String,
     pub kb_speed: u8,
     pub keys: BTreeMap<u8, String>,
+    /// Profiles from before 0.4 don't have these four; they take over what is live.
+    pub mouse: Vec<MouseAction>,
+    pub sync_mouse: Option<bool>,
+    pub zones: Option<Vec<Zone>>,
+    pub gpu: Option<Zone>,
+    pub device_looks: BTreeMap<String, Zone>,
+}
+impl Profile {
+    /// Fills in what this profile doesn't say yet with the live values.
+    fn complete(&mut self, live: &Profile) {
+        self.sync_mouse = self.sync_mouse.or(live.sync_mouse);
+        fix_zones(
+            self.zones
+                .get_or_insert_with(|| live.zones.clone().unwrap_or_default()),
+        );
+        self.gpu
+            .get_or_insert_with(|| live.gpu.clone().unwrap_or_default())
+            .fix();
+        self.device_looks.values_mut().for_each(Zone::fix);
+        fix_mouse(&mut self.mouse);
+        // The mouse can't be asked for its settings, so the first value chosen counts for all.
+        for a in &live.mouse {
+            if !self.mouse.iter().any(|b| a.same_kind(b)) {
+                self.mouse.push(a.clone());
+            }
+        }
+    }
+}
+/// One valid setting of each kind.
+fn fix_mouse(list: &mut Vec<MouseAction>) {
+    for a in std::mem::take(list) {
+        if a.reports().is_some() {
+            a.put(list);
+        }
+    }
+}
+/// The most zones a motherboard can have. Every config has a look for each, used or not.
+pub const ZONES: usize = 8;
+fn fix_zones(zones: &mut Vec<Zone>) {
+    zones.resize_with(ZONES, Zone::default);
+    zones.iter_mut().for_each(Zone::fix);
 }
 pub const KB_EFFECTS: [&str; 12] = [
     "static",
@@ -45,6 +87,18 @@ pub struct Zone {
     pub brightness: u8,
     pub speed: u8,
 }
+impl Zone {
+    fn fix(&mut self) {
+        if !ZONE_EFFECTS.contains(&self.effect.as_str()) {
+            self.effect = "static".into();
+        }
+        if rgb(&self.color).is_none() {
+            self.color = Zone::default().color;
+        }
+        self.brightness = self.brightness.min(100);
+        self.speed = self.speed.min(100);
+    }
+}
 impl Default for Zone {
     fn default() -> Self {
         Self {
@@ -56,6 +110,18 @@ impl Default for Zone {
         }
     }
 }
+/// A key combination that works in any program.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shortcut {
+    /// Windows' MOD_ flags: 1 Alt, 2 Ctrl, 4 Shift.
+    pub mods: u8,
+    /// Windows virtual-key code.
+    pub key: u8,
+    /// What to call it, like "Ctrl + Alt + L".
+    pub label: String,
+}
+/// What a shortcut can do.
+pub const SHORTCUTS: [&str; 3] = ["lights", "next", "previous"];
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -83,6 +149,16 @@ pub struct Config {
     pub gpu_rgb: bool,
     pub gpu: Zone,
     pub zones: Vec<Zone>,
+    /// Everything the app can light stays dark until this is off again.
+    pub lights_off: bool,
+    /// Settings chosen for the mouse, at most one of each kind. Missing ones were never set here.
+    pub mouse: Vec<MouseAction>,
+    /// Control the lights of every other device, and the looks of those that don't follow along.
+    pub devices_rgb: bool,
+    pub device_looks: BTreeMap<String, Zone>,
+    pub shortcuts: BTreeMap<String, Shortcut>,
+    /// Ask GitHub for a newer version when the dashboard opens.
+    pub check_updates: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -107,6 +183,12 @@ impl Default for Config {
             gpu_rgb: false,
             gpu: Zone::default(),
             zones: Vec::new(),
+            lights_off: false,
+            mouse: Vec::new(),
+            devices_rgb: false,
+            device_looks: BTreeMap::new(),
+            shortcuts: BTreeMap::new(),
+            check_updates: true,
         }
     }
 }
@@ -124,18 +206,19 @@ impl Config {
         }
         self.kb_speed = self.kb_speed.min(100);
         self.keys.retain(|k, v| *k < 94 && rgb(v).is_some());
-        let zones = crate::hardware::board().map_or(6, |b| b.zones.len());
-        self.zones.resize_with(zones, Zone::default);
-        for z in self.zones.iter_mut().chain([&mut self.gpu]) {
-            if !ZONE_EFFECTS.contains(&z.effect.as_str()) {
-                z.effect = "static".into();
-            }
-            if rgb(&z.color).is_none() {
-                z.color = Zone::default().color;
-            }
-            z.brightness = z.brightness.min(100);
-            z.speed = z.speed.min(100);
-        }
+        fix_zones(&mut self.zones);
+        self.gpu.fix();
+        self.device_looks.values_mut().for_each(Zone::fix);
+        fix_mouse(&mut self.mouse);
+        let mut taken = std::collections::HashSet::new();
+        self.shortcuts.retain(|action, s| {
+            SHORTCUTS.contains(&action.as_str())
+                // Without Alt or Ctrl it would take a normal key away from every program.
+                && s.mods & 3 != 0
+                && s.mods < 8
+                && s.key > 0
+                && taken.insert((s.mods, s.key))
+        });
         // Main always exists and comes first; names are unique; the active profile holds the live values.
         let mut seen = std::collections::HashSet::new();
         self.profiles.retain(|p| {
@@ -154,7 +237,10 @@ impl Config {
         }
         let live = self.lighting(&self.profile);
         if let Some(p) = self.profiles.iter_mut().find(|p| p.name == live.name) {
-            *p = live;
+            *p = live.clone();
+        }
+        for p in &mut self.profiles {
+            p.complete(&live);
         }
     }
     /// Makes a saved profile the active one; false if there is none with this name.
@@ -169,16 +255,23 @@ impl Config {
         self.kb_effect = p.kb_effect;
         self.kb_speed = p.kb_speed;
         self.keys = p.keys;
+        self.mouse = p.mouse;
+        self.sync_mouse = p.sync_mouse.unwrap_or(self.sync_mouse);
+        self.zones = p.zones.unwrap_or(std::mem::take(&mut self.zones));
+        self.gpu = p.gpu.unwrap_or(std::mem::take(&mut self.gpu));
+        self.device_looks = p.device_looks;
         true
     }
-    /// Whether anything shows the active profile's lighting.
+    /// Whether switching profiles changes anything on this PC.
     pub fn profile_shows(&self) -> bool {
         self.keyboard_rgb
             || self.sync_mouse
-            || self.board_rgb && self.zones.iter().any(|z| z.sync)
-            || self.gpu_rgb && self.gpu.sync
+            || self.board_rgb
+            || self.gpu_rgb
+            || self.devices_rgb
+            || !self.mouse.is_empty()
     }
-    /// The live lighting values as a profile with this name.
+    /// The live values as a profile with this name.
     pub fn lighting(&self, name: &str) -> Profile {
         Profile {
             name: name.into(),
@@ -188,7 +281,36 @@ impl Config {
             kb_effect: self.kb_effect.clone(),
             kb_speed: self.kb_speed,
             keys: self.keys.clone(),
+            mouse: self.mouse.clone(),
+            sync_mouse: Some(self.sync_mouse),
+            zones: Some(self.zones.clone()),
+            gpu: Some(self.gpu.clone()),
+            device_looks: self.device_looks.clone(),
         }
+    }
+    /// Switches to the profile this many places further on, going round at the ends.
+    pub fn step_profile(&mut self, by: isize) {
+        let at = self.profiles.iter().position(|p| p.name == self.profile);
+        let next = at.unwrap_or(0) as isize + by;
+        let next = next.rem_euclid(self.profiles.len().max(1) as isize);
+        if let Some(name) = self.profiles.get(next as usize).map(|p| p.name.clone()) {
+            self.use_profile(&name);
+        }
+    }
+    /// Whether these settings start controlling hardware the old ones left alone.
+    pub fn needs_consent(&self, old: &Config) -> bool {
+        // A saved profile could only get these with consent, so switching to it doesn't ask again.
+        let mouse =
+            |c: &Config| !c.mouse.is_empty() || c.profiles.iter().any(|p| !p.mouse.is_empty());
+        let synced =
+            |c: &Config| c.sync_mouse || c.profiles.iter().any(|p| p.sync_mouse == Some(true));
+        self.headset_queries && !old.headset_queries
+            || self.keyboard_rgb && !old.keyboard_rgb
+            || self.board_rgb && !old.board_rgb
+            || self.gpu_rgb && !old.gpu_rgb
+            || self.devices_rgb && !old.devices_rgb
+            || mouse(self) && !mouse(old)
+            || synced(self) && !synced(old)
     }
 }
 pub fn rgb(s: &str) -> Option<[u8; 3]> {
@@ -235,10 +357,24 @@ pub fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
+/// What a piece of hardware is, for the dashboard.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Model {
+    pub brand: String,
+    pub name: String,
+    pub connection: Option<String>,
+    pub hours: Option<u16>,
+    /// The app has all its settings, not only lights and battery.
+    pub full: bool,
+    /// It tells the app its battery level.
+    pub battery: bool,
+    /// The names of a motherboard's lights.
+    pub zones: Vec<String>,
+}
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Reading {
-    /// Its name in hardware.json, once found.
-    pub model: Option<&'static str>,
+    /// Once found.
+    pub model: Option<Model>,
     pub present: bool,
     pub percent: Option<u8>,
     pub cable: Option<bool>,
@@ -496,7 +632,7 @@ mod tests {
         c.validate();
         assert_eq!((c.kb_effect.as_str(), c.keys.len()), ("static", 1));
         // Settings from before motherboard lighting get every zone, synced; bad values are fixed.
-        assert_eq!(c.zones, vec![Zone::default(); 6]);
+        assert_eq!(c.zones, vec![Zone::default(); ZONES]);
         assert!(!c.profile_shows());
         c.gpu_rgb = true;
         assert!(c.profile_shows());
@@ -510,9 +646,123 @@ mod tests {
         c.zones.push(Zone::default());
         c.validate();
         assert_eq!(c.gpu, Zone::default());
-        assert_eq!(c.zones, vec![Zone::default(); 6]);
+        assert_eq!(c.zones, vec![Zone::default(); ZONES]);
         assert_eq!(rgb("#ff00ff"), Some([255, 0, 255]));
         assert!(rgb("🦀aa").is_none())
+    }
+    #[test]
+    fn profiles_hold_everything() {
+        let dpi = |n| MouseAction::Dpi {
+            stages: vec![n],
+            colors: vec![[1, 2, 3]],
+            active: 1,
+        };
+        let own = Zone {
+            sync: false,
+            color: "0000FF".into(),
+            ..Default::default()
+        };
+        let mut c = Config {
+            mouse: vec![dpi(800)],
+            gpu: own.clone(),
+            // Saved before profiles held more than keyboard lighting.
+            profiles: vec![Profile {
+                name: "Desk".into(),
+                color: "FF0000".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        c.validate();
+        assert!(c.use_profile("Desk"));
+        assert_eq!((&c.mouse, &c.gpu), (&vec![dpi(800)], &own));
+        c.mouse = vec![dpi(1600), MouseAction::Polling(500)];
+        c.sync_mouse = true;
+        c.gpu = Zone::default();
+        c.zones[1] = own.clone();
+        c.device_looks.insert("RAM".into(), own.clone());
+        c.validate();
+        let desk = c.lighting("Desk");
+        // Main keeps its own DPI, and takes the first polling rate anyone chose.
+        assert!(c.use_profile("Main"));
+        c.validate();
+        assert_eq!(c.mouse, vec![dpi(800), MouseAction::Polling(500)]);
+        assert_eq!((c.sync_mouse, &c.gpu), (false, &own));
+        assert_eq!(c.zones[1], Zone::default());
+        assert!(c.device_looks.is_empty());
+        assert!(c.use_profile("Desk"));
+        c.validate();
+        assert_eq!(c.lighting("Desk"), desk);
+        // Settings the mouse can't take and doubles are dropped.
+        c.mouse = vec![dpi(5), MouseAction::Debounce(4), MouseAction::Debounce(8)];
+        c.validate();
+        assert_eq!(c.mouse, vec![MouseAction::Debounce(8)]);
+        assert!(c.profile_shows());
+    }
+    #[test]
+    fn stepping_through_profiles() {
+        let mut c = Config {
+            profiles: ["Main", "Desk", "Night"]
+                .map(|name| Profile {
+                    name: name.into(),
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        c.validate();
+        let mut step = |by| {
+            c.step_profile(by);
+            c.profile.clone()
+        };
+        assert_eq!([step(1), step(1), step(1)], ["Desk", "Night", "Main"]);
+        assert_eq!(step(-1), "Night");
+    }
+    #[test]
+    fn new_control_needs_consent() {
+        let mut old = Config::default();
+        old.validate();
+        let mut new = old.clone();
+        new.color = "FF0000".into();
+        new.lights_off = true;
+        assert!(!new.needs_consent(&old));
+        new.board_rgb = true;
+        assert!(new.needs_consent(&old));
+        new.board_rgb = false;
+        new.devices_rgb = true;
+        assert!(new.needs_consent(&old));
+        // The first setting ever sent to the mouse asks; after that, profiles switch freely.
+        let mut desk = old.clone();
+        desk.profiles.push(old.lighting("Desk"));
+        desk.profile = "Desk".into();
+        desk.mouse = vec![MouseAction::Polling(500)];
+        desk.sync_mouse = true;
+        desk.validate();
+        assert!(desk.needs_consent(&old));
+        let mut main = desk.clone();
+        main.use_profile("Main");
+        main.mouse.clear();
+        assert!(!desk.needs_consent(&main));
+    }
+    #[test]
+    fn shortcuts_are_checked() {
+        let key = |mods, key| Shortcut {
+            mods,
+            key,
+            label: "x".into(),
+        };
+        let mut c = Config {
+            shortcuts: [
+                ("lights".into(), key(3, 0x4C)),
+                ("next".into(), key(4, 0x4C)), // Shift + L would swallow a capital L
+                ("previous".into(), key(3, 0x4C)), // already taken
+                ("format".into(), key(3, 0x46)),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        c.validate();
+        assert_eq!(c.shortcuts.keys().collect::<Vec<_>>(), ["lights"]);
     }
     #[test]
     fn estimated_runtime() {

@@ -1,0 +1,20 @@
+.battery {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.battery strong {
+  font-size: var(--mantine-font-size-xl);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.battery p {
+  color: var(--muted);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+/* Keeps the note level with those of devices that have a battery. */
+.noBar {
+  height: 4px;
+}

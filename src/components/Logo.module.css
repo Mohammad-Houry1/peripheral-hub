@@ -1,0 +1,10 @@
+.logo {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--raised);
+  fill: var(--light);
+  transition: fill 0.3s;
+}

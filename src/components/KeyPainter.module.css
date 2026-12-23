@@ -1,0 +1,68 @@
+.keyboard {
+  container-type: inline-size;
+  margin-top: 4px;
+  padding: clamp(8px, 1.6cqi, 16px);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.keyboardGrid {
+  display: grid;
+  gap: clamp(4px, 0.8cqi, 8px);
+}
+.keyRow {
+  display: grid;
+  grid-template-columns: repeat(73, minmax(0, 1fr));
+}
+.keyRow:first-child {
+  margin-bottom: clamp(4px, 0.8cqi, 8px);
+}
+.key {
+  position: relative;
+  min-width: 0;
+  height: clamp(30px, 5.1cqi, 48px);
+  margin: 0 clamp(2px, 0.4cqi, 4px);
+  padding: 2px 4px;
+  border: 1px solid color-mix(in srgb, var(--legend) 45%, transparent);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--legend);
+  font-size: clamp(8px, 1.3cqi, 13px);
+  font-weight: 600;
+  touch-action: none;
+  user-select: none;
+  line-height: 1.1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.usedColors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.usedColors [aria-pressed="true"] {
+  border-color: var(--text);
+}
+.keyShift {
+  font-size: 0.85em;
+}
+.key:hover {
+  background: var(--line);
+}
+.key[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--legend);
+}
+.key:disabled {
+  cursor: not-allowed;
+}

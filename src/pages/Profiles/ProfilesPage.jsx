@@ -1,12 +1,13 @@
 import React, { useState } from "react";
-import { ActionIcon, Alert, Button, Group, TextInput } from "@mantine/core";
-import { Check, CircleAlert, Pencil, Plus, Trash2, X } from "lucide-react";
-import PageHeading from "../../components/PageHeading";
+import { ActionIcon, Button, Stack, TextInput } from "@mantine/core";
+import { Check, Pencil, Trash2, X } from "lucide-react";
+import CardGrid from "../../components/CardGrid";
 import Panel from "../../components/Panel";
 import ProfileCard from "../../components/ProfileCard";
+import Row from "../../components/Row";
 import SectionTitle from "../../components/SectionTitle";
-import { lit, profileShows } from "../../lighting";
-import css from "../../App.module.css";
+import { profileOf, profileShows } from "../../lighting";
+import css from "./ProfilesPage.module.css";
 
 export default function ProfilesPage({ config, save, pick }) {
   const [name, setName] = useState("");
@@ -39,7 +40,7 @@ export default function ProfilesPage({ config, save, pick }) {
       {
         ...config,
         profile: clean,
-        profiles: [...config.profiles, { name: clean, ...lit(config) }],
+        profiles: [...config.profiles, { name: clean, ...profileOf(config) }],
       },
       `${clean} profile added`,
     );
@@ -59,7 +60,7 @@ export default function ProfilesPage({ config, save, pick }) {
           {
             ...now,
             profiles: now.profiles.toSpliced(index, 0, p),
-            ...(active && { profile: p.name, ...lit(p) }),
+            ...(active && { profile: p.name, ...profileOf(p) }),
           },
           `${p.name} profile restored`,
         );
@@ -72,28 +73,26 @@ export default function ProfilesPage({ config, save, pick }) {
         ...config,
         profiles,
         profile: "Main",
-        ...lit(main),
+        ...profileOf(main),
       },
       deleted,
     );
   };
   return (
-    <>
-      <PageHeading
-        title="Profiles"
-        description="A profile saves your keyboard lighting: effect, colors, key colors, speed and brightness. Everything you sync follows it. Lighting changes go to the active profile."
-      />
-      {!profileShows(config) && (
-        <Alert mb="lg" color="gray" icon={<CircleAlert size={18} />}>
-          Nothing follows your profile yet. Turn on keyboard live control, or
-          sync another part, under Lighting.
-        </Alert>
-      )}
-      <div className={css.profileList}>
-        {config.profiles.map((p) => (
-          <div key={p.name} className={css.profileRow}>
-            {renaming?.from === p.name ? (
-              <>
+    <Stack gap="md">
+      <section>
+        <SectionTitle
+          title="Saved profiles"
+          description={
+            profileShows(config)
+              ? "A profile saves all your lighting, each part's own look included, and your mouse settings such as DPI. Changes you make go to the active profile."
+              : "Profiles don't change anything yet. Turn on keyboard live control, or sync another part, under Lighting."
+          }
+        />
+        <CardGrid>
+          {config.profiles.map((p) =>
+            renaming?.from === p.name ? (
+              <div key={p.name} className={css.rename}>
                 <TextInput
                   aria-label={`New name for ${p.name}`}
                   autoFocus
@@ -113,82 +112,69 @@ export default function ProfilesPage({ config, save, pick }) {
                   flex={1}
                 />
                 <ActionIcon
-                  variant="subtle"
-                  size="lg"
                   aria-label="Save name"
                   disabled={!to || exists(to, p.name)}
                   onClick={rename}
                 >
-                  <Check size={17} />
+                  <Check size={16} />
                 </ActionIcon>
                 <ActionIcon
-                  variant="subtle"
-                  color="gray"
-                  size="lg"
                   aria-label="Cancel"
                   onClick={() => setRenaming(null)}
                 >
-                  <X size={17} />
+                  <X size={16} />
                 </ActionIcon>
-              </>
+              </div>
             ) : (
-              <>
-                <ProfileCard
-                  profile={p}
-                  active={config.profile === p.name}
-                  onClick={() => pick(p)}
-                />
+              <ProfileCard
+                key={p.name}
+                profile={p}
+                active={config.profile === p.name}
+                onClick={() => pick(p)}
+              >
                 {p.name !== "Main" && (
                   <>
                     <ActionIcon
-                      variant="subtle"
-                      color="gray"
-                      size="lg"
                       aria-label={`Rename ${p.name} profile`}
                       onClick={() => setRenaming({ from: p.name, to: p.name })}
                     >
                       <Pencil size={16} />
                     </ActionIcon>
                     <ActionIcon
-                      variant="subtle"
-                      color="red"
-                      size="lg"
                       aria-label={`Delete ${p.name} profile`}
                       onClick={() => remove(p)}
                     >
-                      <Trash2 size={17} />
+                      <Trash2 size={16} />
                     </ActionIcon>
                   </>
                 )}
-              </>
-            )}
-          </div>
-        ))}
-      </div>
+              </ProfileCard>
+            ),
+          )}
+        </CardGrid>
+      </section>
       <Panel>
-        <SectionTitle
-          title="New profile"
-          description="Starts as a copy of your current lighting."
-        />
-        <Group align="start">
+        <SectionTitle title="New profile" />
+        <Row
+          name="Name"
+          text="The new profile starts as a copy of your current settings."
+        >
           <TextInput
             aria-label="Profile name"
-            placeholder="Profile name"
             value={name}
             maxLength={32}
             onChange={(e) => setName(e.currentTarget.value)}
             error={taken && "You already have a profile with this name"}
-            flex={1}
           />
           <Button
-            leftSection={<Plus size={16} />}
+            flex="none"
             disabled={!clean || taken || config.profiles.length >= 12}
             onClick={add}
           >
             Add profile
           </Button>
-        </Group>
+        </Row>
       </Panel>
-    </>
+    </Stack>
   );
 }

@@ -1,15 +1,26 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActionIcon, Button, NumberInput, Switch, Table } from "@mantine/core";
-import { Minus, Power } from "lucide-react";
+import { ActionIcon, Button, NumberInput, Stack, Table } from "@mantine/core";
+import { Download } from "lucide-react";
+import { version } from "../../../package.json";
 import { api } from "../../api";
-import { hinted } from "../../components/hinted";
-import PageHeading from "../../components/PageHeading";
 import Panel from "../../components/Panel";
+import Row from "../../components/Row";
 import SectionTitle from "../../components/SectionTitle";
+import SwitchRow from "../../components/SwitchRow";
 import { same } from "../../sent";
-import css from "../../App.module.css";
+import BackupPanel from "./components/BackupPanel";
+import ShortcutsPanel from "./components/ShortcutsPanel";
+import css from "./SettingsPage.module.css";
 
-export default function SettingsPage({ config, save, inventory, call }) {
+export default function SettingsPage({
+  config,
+  save,
+  inventory,
+  call,
+  restore,
+  update,
+  latest,
+}) {
   const saved = {
     low: config.low,
     critical: config.critical,
@@ -55,108 +66,106 @@ export default function SettingsPage({ config, save, inventory, call }) {
     return () => clearTimeout(id);
   }, [draft, config]);
   return (
-    <>
-      <PageHeading
-        title="Settings"
-        description="Control notification thresholds, background service and hardware diagnostics."
-      />
-      <div className={css.twoCol}>
-        <Panel>
-          <SectionTitle
-            title="Battery alerts"
-            description="One alert each time a battery crosses a threshold."
-          />
-          <div className={css.twoFields}>
-            <NumberInput
-              label={hinted(
-                "Low battery (%)",
-                "You get one notification when a battery drops to this level.",
-              )}
-              {...low}
-              onBlur={commit}
-            />
-            <NumberInput
-              label={hinted(
-                "Critical (%)",
-                "A second notification when the battery gets this low.",
-              )}
-              {...critical}
-              onBlur={commit}
-            />
-          </div>
+    <Stack gap="md">
+      <Panel>
+        <SectionTitle
+          title="Battery alerts"
+          description="One alert each time a battery crosses a threshold."
+        />
+        <Row
+          name="Low battery (%)"
+          text="You get one notification when a battery drops to this level."
+        >
+          <NumberInput aria-label="Low battery (%)" {...low} onBlur={commit} />
+        </Row>
+        <Row
+          name="Critical (%)"
+          text="A second notification when the battery gets this low."
+        >
           <NumberInput
-            mt="md"
-            label="Scan interval (seconds)"
-            description="How often to look for devices and read the mouse battery."
+            aria-label="Critical (%)"
+            {...critical}
+            onBlur={commit}
+          />
+        </Row>
+        <Row
+          name="Scan interval (seconds)"
+          text="How often to look for devices and read the mouse battery."
+        >
+          <NumberInput
+            aria-label="Scan interval (seconds)"
             {...interval}
             onBlur={commit}
           />
-          <div className={css.settingRow}>
-            <div>
-              <strong>Mute notifications</strong>
-              <p>No Windows notifications. Alerts still appear in Activity.</p>
-            </div>
-            <Switch
-              aria-label="Mute notifications"
-              checked={config.quiet}
-              onChange={(e) => {
-                const quiet = e.currentTarget.checked;
-                save(
-                  { ...config, quiet },
-                  quiet ? "Notifications muted" : "Notifications on",
-                );
-              }}
-            />
-          </div>
-        </Panel>
-        <Panel>
-          <SectionTitle
-            title="Application"
-            description="Closing this window keeps monitoring running in the tray."
-          />
-          <div className={css.settingRow}>
-            <div>
-              <strong>Launch at Windows startup</strong>
-              <p>Run in the tray without opening the dashboard.</p>
-            </div>
-            <Switch
-              aria-label="Launch at Windows startup"
-              checked={config.startup}
-              onChange={(e) => {
-                const startup = e.currentTarget.checked;
-                save(
-                  { ...config, startup },
-                  startup ? "Starts with Windows" : "Won't start with Windows",
-                );
-              }}
-            />
-          </div>
-
-          <div className={css.settingRow}>
-            <div>
-              <strong>Hide dashboard</strong>
-              <p>Close this window. Monitoring continues in the tray.</p>
-            </div>
+        </Row>
+        <SwitchRow
+          name="Mute notifications"
+          text="No Windows notifications. Alerts still appear in Activity."
+          checked={config.quiet}
+          onChange={(quiet) =>
+            save(
+              { ...config, quiet },
+              quiet ? "Notifications muted" : "Notifications on",
+            )
+          }
+        />
+      </Panel>
+      <Panel>
+        <SectionTitle title="Application" />
+        <SwitchRow
+          name="Launch at Windows startup"
+          text="Run in the tray without opening the dashboard."
+          checked={config.startup}
+          onChange={(startup) =>
+            save(
+              { ...config, startup },
+              startup ? "Starts with Windows" : "Won't start with Windows",
+            )
+          }
+        />
+        <SwitchRow
+          name="Check for updates"
+          text={`Version ${version}. ${
+            update
+              ? `Version ${update} is available.`
+              : config.check_updates && latest
+                ? "You have the newest version."
+                : "Asks GitHub once a day when you open the app."
+          }`}
+          checked={config.check_updates}
+          onChange={(check_updates) =>
+            save(
+              { ...config, check_updates },
+              check_updates ? "Update checks on" : "Update checks off",
+            )
+          }
+        >
+          {update && (
             <ActionIcon
-              variant="default"
-              size="lg"
-              aria-label="Hide dashboard"
-              onClick={() => call(api.close)}
+              aria-label={`Download version ${update}`}
+              onClick={() => call(() => api.open("download"))}
             >
-              <Minus size={18} />
+              <Download size={16} />
             </ActionIcon>
-          </div>
-          <Button
-            color="red"
-            variant="light"
-            leftSection={<Power size={16} />}
-            onClick={() => call(api.quit)}
-          >
+          )}
+        </SwitchRow>
+        <Row
+          name="Hide to tray"
+          text="Closes this window. Monitoring keeps running in the tray."
+        >
+          <Button variant="default" onClick={() => call(api.close)}>
+            Hide
+          </Button>
+        </Row>
+        <Row name="Quit" text="Stops monitoring until you open the app again.">
+          <Button variant="default" onClick={() => call(api.quit)}>
             Quit application
           </Button>
-        </Panel>
-      </div>
-      <Panel className={css.inventory}>
+        </Row>
+      </Panel>
+      <ShortcutsPanel config={config} save={save} />
+      <BackupPanel call={call} restore={restore} />
+      <Panel>
         <SectionTitle
           title="Hardware diagnostics"
           description="Exact device IDs and HID report details; no serial numbers."
@@ -199,6 +208,6 @@ export default function SettingsPage({ config, save, inventory, call }) {
           </Table>
         </div>
       </Panel>
-    </>
+    </Stack>
   );
 }

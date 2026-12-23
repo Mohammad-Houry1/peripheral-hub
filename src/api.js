@@ -1,14 +1,60 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { defaultConfig, emptyReading } from "./devices";
-import hardware from "./hardware.json";
+import { profileOf } from "./lighting";
+import { version } from "../package.json";
+import { same } from "./sent";
 export const desktop = isTauri();
 const now = () => Math.floor(Date.now() / 1000);
+const models = {
+  mouse: {
+    brand: "Glorious",
+    name: "Model D Wireless",
+    connection: "2.4 GHz / USB",
+    full: true,
+  },
+  headset: {
+    brand: "Razer",
+    name: "Barracuda X",
+    connection: "2.4 GHz receiver",
+    hours: 50,
+    full: true,
+  },
+  keyboard: {
+    brand: "HyperX",
+    name: "Alloy Origins Core",
+    connection: "Wired USB-C",
+    full: true,
+  },
+  board: {
+    brand: "Gigabyte",
+    name: "Z890 EAGLE WIFI7 PLUS",
+    zones: [
+      "Addressable header 1",
+      "Addressable header 2",
+      "Addressable header 3",
+      "RGB strip header",
+      "Chipset",
+      "I/O cover",
+    ],
+  },
+  gpu: { brand: "Gigabyte", name: "RTX 3070 Eagle OC" },
+};
+// Devices without a page of their own, while the app lights them or not.
+const demoDevices = (on) => [
+  { name: "Corsair M65 RGB ULTRA", leds: 3, status: on ? "On" : "Off" },
+  { name: "Razer BlackWidow V3", leds: 132, status: on ? "On" : "Off" },
+  {
+    name: "SteelSeries Rival 3",
+    leds: 4,
+    status: on ? "Paused: SteelSeries GG is running" : "Off",
+  },
+];
 const demo = {
-  config: { ...defaultConfig },
+  config: { ...defaultConfig, check_updates: true },
   snapshot: {
     mouse: {
-      model: hardware.mouse[0].name,
+      model: models.mouse,
       present: true,
       percent: 72,
       cable: false,
@@ -16,7 +62,7 @@ const demo = {
       updated: now(),
     },
     headset: {
-      model: hardware.headset[0].name,
+      model: models.headset,
       present: true,
       percent: 38,
       cable: false,
@@ -27,20 +73,21 @@ const demo = {
       ...emptyReading,
       present: true,
       status: "Wired USB • no battery",
-      model: hardware.keyboard[0].name,
+      model: models.keyboard,
     },
     board: {
       ...emptyReading,
       present: true,
       status: "On",
-      model: hardware.board[0].name,
+      model: models.board,
     },
     gpu: {
       ...emptyReading,
       present: true,
       status: "On",
-      model: hardware.gpu[0].name,
+      model: models.gpu,
     },
+    devices: demoDevices(false),
     message: "Demo hardware data",
     mouse_est: 14.5,
     headset_est: 7.2,
@@ -85,9 +132,23 @@ export const api = {
     desktop ? invoke("dashboard") : Promise.resolve(copy(demo)),
   save: async (config, confirmed = false) => {
     if (desktop) return invoke("save_settings", { config, confirmed });
-    demo.config = copy(config);
+    const before = demo.config.mouse;
+    // The active profile holds the live values, as in the desktop app.
+    demo.config = copy({
+      ...config,
+      profiles: config.profiles.map((p) =>
+        p.name === config.profile ? { ...p, ...profileOf(config) } : p,
+      ),
+    });
+    demo.snapshot.devices = demoDevices(config.devices_rgb);
+    const sent = config.mouse.filter((a) => !before.some((b) => same(a, b)));
+    if (sent.length)
+      previewResult(
+        "Mouse settings",
+        `Preview only, nothing sent: ${sent.flatMap(Object.keys).join(", ")}`,
+      );
     notify();
-    return copy(config);
+    return copy(demo.config);
   },
   refresh: () =>
     desktop
@@ -98,14 +159,14 @@ export const api = {
             "Preview refresh completed (simulated).",
           ),
         ),
-  // `actions` is a list like [{ Polling: 500 }, { Debounce: 8 }], written in one go.
-  mouseWrite: (actions) =>
+  // Changed mouse settings go out when they're saved; this sends all of them again.
+  mouseResend: () =>
     desktop
-      ? invoke("write_mouse", { actions, confirmed: true })
+      ? invoke("resend_mouse")
       : Promise.resolve(
           previewResult(
             "Mouse settings",
-            "Preview only — no hardware command sent.",
+            "Preview only, nothing sent: everything",
           ),
         ),
   headsetStandby: (minutes) =>
@@ -182,14 +243,32 @@ export const api = {
       : Promise.resolve(
           addNotice("Peripheral Hub", "Preview notification test."),
         ),
-  sound: () =>
+  // "sound", "download" or "supported".
+  open: (page) =>
     desktop
-      ? invoke("open_sound")
+      ? invoke("open_page", { page })
       : Promise.reject(
-          new Error(
-            "Windows Sound Settings are available in the desktop version.",
-          ),
+          new Error("Opening this is available in the desktop version."),
         ),
+  // The newest release's tag on GitHub, like "v0.4.0".
+  latest: () =>
+    desktop
+      ? fetch(
+          "https://api.github.com/repos/Mohammad-Houry1/peripheral-hub/releases/latest",
+        )
+          .then((r) => r.json())
+          .then((r) => r.tag_name)
+      : Promise.resolve(`v${version}`),
+  // False if you close the save window.
+  backup: async () => {
+    if (desktop) return invoke("save_backup");
+    const backup = { app: "Peripheral Hub", version, settings: demo.config };
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(backup)]));
+    link.download = "peripheral-hub-backup.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  },
   close: () =>
     desktop
       ? invoke("close_dashboard")

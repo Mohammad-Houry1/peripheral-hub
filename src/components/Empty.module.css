@@ -1,0 +1,14 @@
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 64ch;
+  color: var(--muted);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+}
+.empty strong {
+  color: var(--text);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+}

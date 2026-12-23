@@ -1,12 +1,14 @@
 import React from "react";
-import { ChevronRight } from "lucide-react";
-import Panel from "../../../components/Panel";
+import CardGrid from "../../../components/CardGrid";
+import LightCard from "../../../components/LightCard";
 import SectionTitle from "../../../components/SectionTitle";
-import { zoneLabel } from "../../../lighting";
-import css from "../../../App.module.css";
+import { liveDevices, zoneLabel } from "../../../lighting";
 
 export default function PcLights({ parts, config, snapshot, go }) {
-  const { board_rgb, gpu, gpu_rgb, zones } = config;
+  const { board_rgb, gpu, gpu_rgb, devices_rgb } = config;
+  const zones = config.zones.slice(0, parts.board?.zones.length);
+  const found = snapshot.devices ?? [];
+  const lit = liveDevices(snapshot).length;
   const synced = zones.filter((z) => z.sync).length;
   // Off, the problem if there is one, or what the lights are doing.
   const state = (on, reading, doing) =>
@@ -16,7 +18,7 @@ export default function PcLights({ parts, config, snapshot, go }) {
       tab: "board",
       name: "Motherboard",
       on: board_rgb,
-      color: synced ? config.color : zones[0].color,
+      color: synced || !zones.length ? config.color : zones[0].color,
       text: state(
         board_rgb,
         snapshot.board,
@@ -30,30 +32,30 @@ export default function PcLights({ parts, config, snapshot, go }) {
       color: gpu.sync ? config.color : gpu.color,
       text: state(gpu_rgb, snapshot.gpu, gpu.sync ? "Synced" : zoneLabel(gpu)),
     },
-  ].filter((l) => parts[l.tab]);
+    found.length > 0 && {
+      tab: "devices",
+      name: "Other devices",
+      on: lit > 0,
+      color: config.color,
+      text: devices_rgb ? `${lit} of ${found.length} lit` : "Off",
+    },
+  ].filter((l) => l && (parts[l.tab] || l.tab === "devices"));
   if (!lights.length) return null;
   return (
-    <Panel className={css.pcLights}>
-      <SectionTitle title="Lights inside your PC" />
-      <div className={css.lightGrid}>
+    <section>
+      <SectionTitle title="More lights" />
+      <CardGrid>
         {lights.map((p) => (
-          <button
+          <LightCard
             key={p.tab}
-            className={css.profileCard}
+            color={p.color}
+            lit={p.on && !config.lights_off}
+            name={p.name}
+            text={p.text}
             onClick={() => go("lighting", p.tab)}
-          >
-            <i
-              className={css.swatch}
-              style={{ background: "#" + p.color, opacity: p.on ? 1 : 0.25 }}
-            />
-            <span>
-              <strong>{p.name}</strong>
-              <small>{p.text}</small>
-            </span>
-            <ChevronRight size={16} />
-          </button>
+          />
         ))}
-      </div>
-    </Panel>
+      </CardGrid>
+    </section>
   );
 }

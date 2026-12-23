@@ -1,10 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(windows)]
+mod boards;
 mod devices;
 mod gpu;
 mod hardware;
 mod model;
+mod peripherals;
 mod protocol;
+mod shortcuts;
 #[cfg(windows)]
 mod studio;
 #[cfg(windows)]

@@ -24,10 +24,10 @@ const ago = (t) => {
 // Measured from discharge history once there is enough of it, otherwise from the maker's rating.
 export const timeLeft = (d, r, est, long) => {
   if (est != null) return `About ${est.toFixed(1)} h left`;
-  if (!d.ratedHours || r.percent == null || r.cable !== false) return null;
-  const h = Math.round((r.percent * d.ratedHours) / 100);
+  if (!d.hours || r.percent == null || r.cable !== false) return null;
+  const h = Math.round((r.percent * d.hours) / 100);
   return long
-    ? `About ${h} h left, based on the ${d.ratedHours} h rating. A measured estimate replaces it after about an hour of use and a 5% drop.`
+    ? `About ${h} h left, based on the ${d.hours} h rating. A measured estimate replaces it after about an hour of use and a 5% drop.`
     : `About ${h} h left (rated)`;
 };
 const batteryColor = (p, c) =>
@@ -37,7 +37,7 @@ const batteryColor = (p, c) =>
       ? "red"
       : p <= c.low
         ? "yellow"
-        : "lime";
+        : "ink";
 // The battery level to show: the live one, or the last recorded one in gray.
 export const shownBattery = (r, last, config) => {
   const known = r.percent ?? last?.percent;

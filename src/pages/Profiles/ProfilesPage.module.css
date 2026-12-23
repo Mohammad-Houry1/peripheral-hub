@@ -1,0 +1,10 @@
+/* As high as the card it replaces. */
+.rename {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 72px;
+  padding: 18px 8px 8px 16px;
+  border-radius: 8px;
+  background: var(--surface);
+}

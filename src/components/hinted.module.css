@@ -1,0 +1,15 @@
+.hintLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.hint {
+  display: inline-flex;
+  color: var(--muted);
+  cursor: help;
+  border-radius: 50%;
+}
+.hint:hover,
+.hint:focus-visible {
+  color: var(--text);
+}

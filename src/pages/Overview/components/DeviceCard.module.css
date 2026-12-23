@@ -1,0 +1,20 @@
+.deviceCard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.name p {
+  color: var(--muted);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+}

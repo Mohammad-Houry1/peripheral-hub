@@ -1,0 +1,83 @@
+.row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.row:last-child {
+  padding-bottom: 0;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.text strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.text p {
+  max-width: 64ch;
+  color: var(--muted);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.control {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 280px;
+  min-height: 36px;
+}
+.control > * {
+  flex: 1;
+  min-width: 0;
+}
+.control > :global(:is(time, .mantine-Switch-root, .mantine-ActionIcon-root)) {
+  flex: none;
+}
+.control > :global(:is(time, .mantine-Switch-root, .mantine-Slider-root)),
+.value {
+  align-self: center;
+}
+.control time {
+  color: var(--muted);
+  font-size: var(--mantine-font-size-xs);
+}
+.control > .value {
+  flex: none;
+  width: 40px;
+  text-align: right;
+}
+
+/* In a narrow panel the control goes under its text. Switches stay beside it. */
+@container (max-width: 480px) {
+  .row:not(:has([role="switch"], time)) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .row:not(:has([role="switch"], time)) .text {
+    min-height: 0;
+  }
+  .control {
+    width: auto;
+  }
+}

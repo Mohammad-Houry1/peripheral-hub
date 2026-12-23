@@ -1,0 +1,17 @@
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 166">
+  <path d="M84 92C78 40 102 14 135 14S192 40 186 92" fill="none" stroke="#4a4a48" stroke-width="12" stroke-linecap="round"/>
+  <path d="M95 62C98 36 114 25 135 25S172 36 175 62" fill="none" stroke="#1b1b1a" stroke-width="8" stroke-linecap="round"/>
+  <path d="M82 78V92M188 78V92" stroke="#80807c" stroke-width="5" stroke-linecap="round"/>
+  <g transform="translate(88 104) rotate(7)">
+    <rect x="-1" y="-34" width="20" height="68" rx="10" fill="#1b1b1a"/>
+    <rect x="-18" y="-38" width="22" height="76" rx="11" fill="#4a4a48"/>
+    <path d="M-13-22V22" stroke="#80807c" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(182 104) rotate(-7)">
+    <rect x="-19" y="-34" width="20" height="68" rx="10" fill="#1b1b1a"/>
+    <rect x="-4" y="-38" width="22" height="76" rx="11" fill="#4a4a48"/>
+    <path d="M13-22V22" stroke="#80807c" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <path d="M84 140C92 152 104 154 117 152" fill="none" stroke="#4a4a48" stroke-width="4" stroke-linecap="round"/>
+  <rect x="113" y="147" width="16" height="9" rx="4.5" fill="#1b1b1a"/>
+</svg>

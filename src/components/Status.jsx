@@ -1,6 +1,6 @@
 import React from "react";
 import { infoStatus } from "../readings";
-import css from "../App.module.css";
+import css from "./Status.module.css";
 
 export default function Status({ r, device }) {
   const s = infoStatus(r, device);

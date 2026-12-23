@@ -1,32 +1,26 @@
 import React from "react";
-import { Usb } from "lucide-react";
-import hardware from "../hardware.json";
+import { Button } from "@mantine/core";
+import { ExternalLink } from "lucide-react";
+import { api } from "../api";
+import Empty from "./Empty";
 import Panel from "./Panel";
-import css from "../App.module.css";
 
-const kinds = {
-  mouse: "mouse",
-  headset: "headset",
-  keyboard: "keyboard",
-  board: "motherboard lights",
-  gpu: "graphics card light",
-};
-export default function NoDevices({ title = "No supported devices found" }) {
+export default function NoDevices({ call }) {
   return (
-    <Panel className={css.pcLights}>
-      <div className={css.empty}>
-        <Usb size={26} />
-        <strong>{title}</strong>
+    <Panel>
+      <Empty title="No supported devices found">
         <span>
-          This version works with the hardware below. Plug one in and press
-          Refresh.
+          The app works with many keyboards, mice, headsets, motherboards and
+          graphics cards. Plug one in and press Refresh.
         </span>
-        {Object.entries(kinds).flatMap(([id, kind]) =>
-          hardware[id].map((m) => (
-            <span key={m.name}>{`${m.brand} ${m.name} ${kind}`}</span>
-          )),
-        )}
-      </div>
+        <Button
+          variant="default"
+          leftSection={<ExternalLink size={16} />}
+          onClick={() => call(() => api.open("supported"))}
+        >
+          See the list
+        </Button>
+      </Empty>
     </Panel>
   );
 }

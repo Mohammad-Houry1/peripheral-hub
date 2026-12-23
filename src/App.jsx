@@ -14,23 +14,28 @@ import {
   Activity,
   Bell,
   Check,
-  ChevronRight,
   CircleAlert,
-  Command,
   Info,
+  Download,
   Layers,
   LayoutGrid,
+  Lightbulb,
+  LightbulbOff,
   Menu,
   Minus,
   Palette,
   RefreshCw,
   Settings2,
 } from "lucide-react";
+import { version } from "../package.json";
 import { api, desktop } from "./api";
+import LightsOff from "./components/LightsOff";
+import Logo from "./components/Logo";
+import Banner from "./components/Banner";
 import TitleBar from "./components/TitleBar";
-import { defaultConfig, describe, emptyReading } from "./devices";
+import { defaultConfig, describe, emptyReading, ownLights } from "./devices";
 import ErrorBoundary from "./ErrorBoundary";
-import { lit } from "./lighting";
+import { glow, profileOf } from "./lighting";
 import ActivityPage from "./pages/Activity/ActivityPage";
 import DevicePage from "./pages/Device/DevicePage";
 import LightingPage from "./pages/Lighting/LightingPage";
@@ -38,17 +43,18 @@ import OverviewPage from "./pages/Overview/OverviewPage";
 import ProfilesPage from "./pages/Profiles/ProfilesPage";
 import SettingsPage from "./pages/Settings/SettingsPage";
 import { isAlert } from "./readings";
-import { remember, same } from "./sent";
+import { remember, same, toList, toMap } from "./sent";
+import { latestVersion, newer } from "./updates";
 import css from "./App.module.css";
 
-const navigation = [
-  { id: "dashboard", label: "Overview", icon: LayoutGrid },
-  { id: "lighting", label: "Lighting", icon: Palette },
-  { id: "profiles", label: "Profiles", icon: Layers },
-  { id: "activity", label: "Activity", icon: Activity },
-  { id: "settings", label: "Settings", icon: Settings2 },
+const pages = [
+  { id: "dashboard", name: "Overview", icon: LayoutGrid },
+  { id: "lighting", name: "Lighting", icon: Palette },
+  { id: "profiles", name: "Profiles", icon: Layers },
+  { id: "activity", name: "Activity", icon: Activity },
 ];
-// The hardware found on this PC so far, as { mouse: "Model D Wireless" }.
+const settings = { id: "settings", name: "Settings", icon: Settings2 };
+// The hardware found on this PC so far, as { mouse: { brand, name, … } }.
 const storedParts = () => {
   try {
     return JSON.parse(localStorage.getItem("parts")) ?? {};
@@ -77,7 +83,8 @@ export default function App() {
     [mobile, setMobile] = useState(false),
     [history, setHistory] = useState([]),
     [inventory, setInventory] = useState([]),
-    [found, setFound] = useState(storedParts);
+    [found, setFound] = useState(storedParts),
+    [latest, setLatest] = useState(null);
   const fail = (e) => setToast({ text: e?.message ?? String(e), error: true });
   const clearError = () => setToast((t) => (t?.error ? null : t));
   const pull = useCallback(async () => {
@@ -117,13 +124,18 @@ export default function App() {
     state.snapshot.mouse?.updated,
     state.snapshot.headset?.updated,
   ]);
-  // `success` is the text to show, or { text, undo }.
+  const ask = state.config.check_updates;
+  useEffect(() => {
+    if (ask) latestVersion().then(setLatest);
+  }, [ask]);
+  // `success` is the text to show, or { text, undo }. Nothing is shown if `fn` returns false.
   const call = async (fn, success) => {
     clearError();
     try {
-      await fn();
+      const done = await fn();
       await pull();
-      if (success) setToast(success.text ? success : { text: success });
+      if (success && done !== false)
+        setToast(success.text ? success : { text: success });
     } catch (e) {
       fail(e);
     }
@@ -163,39 +175,51 @@ export default function App() {
   // before it, so a second change never undoes the first.
   const unsaved = useRef(null);
   const saving = useRef(0);
+  // `change` gets the settings as they are by now and returns what to replace.
+  const persist = async (change, confirmed) => {
+    const now = unsaved.current ?? state.config;
+    const next = { ...now, ...change(now) };
+    unsaved.current = next;
+    saving.current += 1;
+    try {
+      await api.save(next, confirmed);
+      await pull();
+    } finally {
+      saving.current -= 1;
+      if (!saving.current) unsaved.current = null;
+    }
+  };
   const save = (config, success = "Settings saved") => {
+    const switching = config.profile !== state.config.profile;
     const headset = config.headset_queries && !state.config.headset_queries;
     const keyboard = config.keyboard_rgb && !state.config.keyboard_rgb;
-    const sync = config.sync_mouse && !state.config.sync_mouse;
+    // A profile that syncs the mouse was allowed to when it was made.
+    const sync = config.sync_mouse && !state.config.sync_mouse && !switching;
     const board = config.board_rgb && !state.config.board_rgb;
     const gpu = config.gpu_rgb && !state.config.gpu_rgb;
-    const need = headset || keyboard || sync || board || gpu;
+    const others = config.devices_rgb && !state.config.devices_rgb;
+    const need = headset || keyboard || sync || board || gpu || others;
     const doSave = () =>
-      call(async () => {
-        const next = {
-          ...(unsaved.current ?? state.config),
-          ...Object.fromEntries(
-            Object.entries(config).filter(
-              ([k, v]) => !same(v, state.config[k]),
-            ),
+      call(
+        () =>
+          persist(
+            () => ({
+              ...Object.fromEntries(
+                Object.entries(config).filter(
+                  ([k, v]) => !same(v, state.config[k]),
+                ),
+              ),
+              ...(switching && profileOf(config)),
+            }),
+            need,
           ),
-          ...(config.profile !== state.config.profile && lit(config)),
-        };
-        unsaved.current = next;
-        saving.current += 1;
-        try {
-          await api.save(next, need);
-          await pull();
-        } finally {
-          saving.current -= 1;
-          if (!saving.current) unsaved.current = null;
-        }
-      }, success);
+        success,
+      );
     if (need)
       setConfirm({
         title: "Enable experimental hardware control?",
         body: [
-          (headset || keyboard || sync) &&
+          (headset || keyboard || sync || others) &&
             "Close the manufacturer software first.",
           keyboard &&
             "The app then sends your keyboard color live while it runs.",
@@ -204,9 +228,11 @@ export default function App() {
           sync &&
             "Sync writes the closest match to the mouse's memory now and each time keyboard lighting changes.",
           board &&
-            "The app then controls your motherboard's lights while it runs. Close SignalRGB and OpenRGB. Gigabyte Control Center can stay open for your fans, but don't use its RGB page.",
+            "The app then controls your motherboard's lights while it runs. Close SignalRGB and OpenRGB, and don't use the lighting page of the board maker's own app.",
           gpu &&
             "The app also controls your graphics card's light while it runs. It only changes the color and saves nothing to the card.",
+          others &&
+            "The app then sends colors live to your other keyboards, mice and headsets. It saves nothing on them. Support for most models is new, so if one misbehaves, turn this off and replug it.",
         ]
           .filter(Boolean)
           .join(" "),
@@ -219,24 +245,34 @@ export default function App() {
     setConfirm(null);
     setState((s) => ({ ...s, config: { ...s.config } }));
   };
-  // Asks before the first write to the mouse only.
-  const write = (action) => {
-    const actions = Object.entries(action).map(([k, v]) => ({ [k]: v }));
+  // Saves mouse settings, which also sends them. `all` sends the unchanged ones too.
+  // Asks before the first write only.
+  const write = (values, all) => {
     const run = () =>
-      send(() => api.mouseWrite(actions), "Sending to the mouse…", {
-        title: "Mouse settings",
-        action,
-      });
+      send(async () => {
+        await persist(
+          (now) => ({ mouse: toList({ ...toMap(now.mouse), ...values }) }),
+          true,
+        );
+        if (all) await api.mouseResend();
+      }, "Sending to the mouse…");
     if (localStorage.getItem("mouseWrites")) return run();
     setConfirm({
       title: "Write settings to the mouse?",
-      body: "They're saved in the mouse's memory and stay after a restart. The app sends them only after the mouse answers a battery query. The mouse can't confirm them, so check that they took effect. You won't be asked again.",
+      body: "They're saved in the mouse's memory and stay after a restart. Each profile remembers its own, so switching profiles writes them too. If the mouse is asleep, the app sends them when it wakes up. The mouse can't confirm them, so check that they took effect. You won't be asked again.",
       action: () => {
         localStorage.setItem("mouseWrites", "ok");
         run();
       },
     });
   };
+  const restore = (settings) =>
+    setConfirm({
+      title: "Restore this backup?",
+      body: `This replaces your settings and profiles with the ${settings.profiles?.length ?? 0} in the file, and turns on the lights and mouse settings saved in it.`,
+      action: () =>
+        call(() => persist(() => settings, true), "Backup restored"),
+    });
   const setStandby = (minutes) =>
     setConfirm({
       title: "Change headset auto power-off?",
@@ -260,6 +296,7 @@ export default function App() {
   const { config, snapshot, notices } = state;
   // Hardware is listed once it has been found, and stays listed while it's unplugged.
   const parts = describe(found);
+  const lights = ownLights(parts);
   const devices = [parts.mouse, parts.headset, parts.keyboard].filter(Boolean);
   const current = devices.find((d) => d.id === page);
   useEffect(() => {
@@ -272,7 +309,10 @@ export default function App() {
     setFound(next);
   }, [snapshot, found]);
   const pick = (p) =>
-    save({ ...config, profile: p.name, ...lit(p) }, `${p.name} profile on`);
+    save(
+      { ...config, profile: p.name, ...profileOf(p) },
+      `${p.name} profile on`,
+    );
   // Results of your own commands ("info") were already shown when they happened.
   const unread = notices.filter((n) => isAlert(n) && n.time > seen).length;
   const newest = notices[0]?.time || 0;
@@ -281,21 +321,27 @@ export default function App() {
     localStorage.setItem("seen", newest);
     setSeen(newest);
   }, [page, newest, seen]);
-  const present = devices.filter((d) => snapshot[d.id]?.present).length;
-  const nav = (id, label, Icon) => (
+  const setDark = (lights_off) =>
+    save({ ...config, lights_off }, lights_off ? "" : "Lights on");
+  const update = ask && latest && newer(latest, version) ? latest : null;
+  const nav = ({ id, name, brand, icon: Icon }) => (
     <button
       key={id}
-      className={`${css.navItem} ${page === id ? css.active : ""}`}
+      className={css.navItem}
       aria-current={page === id ? "page" : undefined}
+      aria-label={brand && `${brand} ${name}`}
       onClick={() => go(id)}
     >
-      <Icon size={19} strokeWidth={1.8} />
-      <span>{label}</span>
-      {page === id && <span className={css.navIndicator} />}
+      <Icon size={18} />
+      <span>{name}</span>
     </button>
   );
+  const dark = config.lights_off || !config.rgb_enabled;
   return (
-    <div className={css.app}>
+    <div
+      className={css.app}
+      style={{ "--light": dark ? "#4a4a48" : glow("#" + config.color) }}
+    >
       {desktop && <TitleBar />}
       <div className={css.shell}>
         {mobile && (
@@ -307,78 +353,84 @@ export default function App() {
         )}
         <aside className={`${css.sidebar} ${mobile ? css.sidebarOpen : ""}`}>
           <div className={css.logo}>
-            <div className={css.logoMark}>
-              <Command size={24} strokeWidth={2.5} />
-            </div>
-            <div>
-              <strong>
-                peripheral<span>.</span>
-              </strong>
-              <small>HUB</small>
-            </div>
+            <Logo />
+            <strong>Peripheral Hub</strong>
           </div>
-          <div className={css.navGroup}>
-            <div className={css.navLabel}>WORKSPACE</div>
-            {nav("dashboard", "Overview", LayoutGrid)}
-            {nav("lighting", "Lighting", Palette)}
-            {nav("profiles", "Profiles", Layers)}
-            {nav("activity", "Activity", Activity)}
-          </div>
+          <div className={css.navGroup}>{pages.map(nav)}</div>
           {devices.length > 0 && (
             <div className={css.navGroup}>
-              <div className={css.navLabel}>YOUR HARDWARE</div>
-              {devices.map((d) => nav(d.id, d.brand + " " + d.name, d.icon))}
+              <div className={css.navLabel}>Devices</div>
+              {devices.map(nav)}
             </div>
           )}
           <div className={css.sideBottom}>
-            {nav("settings", "Settings", Settings2)}
-            <button className={css.trayButton} onClick={() => call(api.close)}>
-              <Minus size={16} /> Hide to tray
+            {update && (
+              <Button
+                fullWidth
+                mb="xs"
+                leftSection={<Download size={16} />}
+                onClick={() => call(() => api.open("download"))}
+              >
+                Get version {update}
+              </Button>
+            )}
+            {nav(settings)}
+            <button className={css.navItem} onClick={() => call(api.close)}>
+              <Minus size={18} />
+              <span>Hide to tray</span>
             </button>
           </div>
         </aside>
         <main className={css.main}>
           <header className={css.topbar}>
-            <div className={css.breadcrumb}>
-              <ActionIcon
-                className={css.mobileMenu}
-                variant="subtle"
-                color="gray"
-                onClick={() => setMobile(!mobile)}
-                aria-label="Menu"
+            <ActionIcon
+              className={css.mobileMenu}
+              onClick={() => setMobile(!mobile)}
+              aria-label="Menu"
+            >
+              <Menu size={18} />
+            </ActionIcon>
+            <h1>
+              {
+                [...pages, settings, ...devices].find((p) => p.id === page)
+                  ?.name
+              }
+            </h1>
+            <Group gap="xs" wrap="nowrap">
+              <Button
+                variant="default"
+                leftSection={
+                  config.lights_off ? (
+                    <Lightbulb size={16} />
+                  ) : (
+                    <LightbulbOff size={16} />
+                  )
+                }
+                onClick={() => setDark(!config.lights_off)}
               >
-                <Menu />
-              </ActionIcon>
-              <span>Workspace</span>
-              <ChevronRight size={15} />
-              <b>
-                {current?.name || navigation.find((n) => n.id === page)?.label}
-              </b>
-            </div>
-            <Group gap="sm">
+                {config.lights_off ? "Turn lights on" : "All lights off"}
+              </Button>
               <Tooltip label="Activity and notifications">
                 <Indicator
                   label={unread > 9 ? "9+" : unread}
-                  size={17}
-                  offset={3}
+                  size={16}
+                  offset={4}
                   color="red.8"
                   disabled={!unread}
                 >
                   <ActionIcon
                     variant="default"
-                    size="lg"
                     onClick={() => go("activity")}
                     aria-label={
                       unread ? `Activity, ${unread} unread` : "Activity"
                     }
                   >
-                    <Bell size={18} />
+                    <Bell size={16} />
                   </ActionIcon>
                 </Indicator>
               </Tooltip>
               <Button
-                color="lime"
-                variant="light"
+                variant="default"
                 leftSection={<RefreshCw size={16} />}
                 loading={busy}
                 onClick={refresh}
@@ -389,11 +441,13 @@ export default function App() {
           </header>
           <div className={css.content}>
             {!desktop && (
-              <div className={css.demoBanner}>
-                <CircleAlert size={16} /> Browser preview: battery data and
-                hardware actions are simulated. Run the desktop app for live
-                devices.
-              </div>
+              <Banner icon={CircleAlert}>
+                Browser preview: battery data and hardware actions are
+                simulated. Run the desktop app for live devices.
+              </Banner>
+            )}
+            {config.lights_off && (
+              <LightsOff config={config} parts={lights} snapshot={snapshot} />
             )}
             <ErrorBoundary key={page}>
               {page === "dashboard" && (
@@ -403,9 +457,9 @@ export default function App() {
                   notices={notices}
                   parts={parts}
                   devices={devices}
-                  present={present}
                   pick={pick}
                   go={go}
+                  call={call}
                 />
               )}
               {current && (
@@ -421,7 +475,6 @@ export default function App() {
                   saveToKeyboard={saveToKeyboard}
                   setStandby={setStandby}
                   call={call}
-                  go={go}
                 />
               )}
               {page === "lighting" && (
@@ -430,11 +483,11 @@ export default function App() {
                   save={save}
                   write={write}
                   saveToKeyboard={saveToKeyboard}
-                  parts={parts}
+                  parts={lights}
                   tab={tab}
                   setTab={setTab}
-                  board={snapshot.board || emptyReading}
-                  gpu={snapshot.gpu || emptyReading}
+                  snapshot={snapshot}
+                  call={call}
                 />
               )}
               {page === "profiles" && (
@@ -454,6 +507,9 @@ export default function App() {
                   save={save}
                   inventory={inventory}
                   call={call}
+                  restore={restore}
+                  update={update}
+                  latest={latest}
                 />
               )}
             </ErrorBoundary>
@@ -467,13 +523,13 @@ export default function App() {
             color={toast.error ? "red.9" : "dark.5"}
             icon={
               toast.pending ? (
-                <Loader size={16} color="lime" />
+                <Loader size={16} />
               ) : toast.error ? (
-                <CircleAlert size={18} />
+                <CircleAlert size={16} />
               ) : toast.title ? (
-                <Info size={18} />
+                <Info size={16} />
               ) : (
-                <Check size={18} />
+                <Check size={16} />
               )
             }
             withCloseButton
@@ -483,9 +539,7 @@ export default function App() {
             {toast.text}
             {toast.undo && (
               <Button
-                variant="white"
-                color="dark.9"
-                size="compact-xs"
+                size="compact-sm"
                 ml="sm"
                 onClick={() => {
                   setToast(null);
@@ -506,12 +560,11 @@ export default function App() {
         >
           <Stack>
             <p className={css.modalText}>{confirm?.body}</p>
-            <Group justify="flex-end">
+            <Group justify="flex-end" gap="xs">
               <Button variant="default" onClick={cancel}>
                 Cancel
               </Button>
               <Button
-                color="lime"
                 onClick={() => {
                   const a = confirm?.action;
                   setConfirm(null);

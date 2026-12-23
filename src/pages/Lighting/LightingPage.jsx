@@ -1,26 +1,21 @@
 import React from "react";
 import { Stack, Tabs } from "@mantine/core";
-import {
-  CircuitBoard,
-  Keyboard,
-  Microchip,
-  Mouse,
-  RefreshCw,
-} from "lucide-react";
 import KeyboardControls from "../../components/KeyboardControls";
 import KeyPainter from "../../components/KeyPainter";
 import MouseLighting from "../../components/MouseLighting";
-import NoDevices from "../../components/NoDevices";
-import PageHeading from "../../components/PageHeading";
+import { emptyReading } from "../../devices";
 import BoardLighting from "./components/BoardLighting";
 import GpuLighting from "./components/GpuLighting";
+import OtherLighting from "./components/OtherLighting";
 import SyncPanel from "./components/SyncPanel";
 
 const tabs = [
-  { id: "keyboard", label: "Keyboard", Icon: Keyboard },
-  { id: "mouse", label: "Mouse", Icon: Mouse },
-  { id: "board", label: "Motherboard", Icon: CircuitBoard },
-  { id: "gpu", label: "Graphics card", Icon: Microchip },
+  { id: "sync", label: "Sync" },
+  { id: "keyboard", label: "Keyboard" },
+  { id: "mouse", label: "Mouse" },
+  { id: "board", label: "Motherboard" },
+  { id: "gpu", label: "Graphics card" },
+  { id: "devices", label: "Other devices" },
 ];
 export default function LightingPage({
   config,
@@ -28,79 +23,86 @@ export default function LightingPage({
   write,
   saveToKeyboard,
   parts,
-  board,
-  gpu,
+  snapshot,
   tab,
   setTab,
+  call,
 }) {
-  const shown = tabs.filter((t) => parts[t.id]);
+  const own = tabs.filter((t) => parts[t.id]);
+  // Sync needs something to sync.
+  const shown = tabs.filter(
+    ({ id }) =>
+      parts[id] ||
+      id === "devices" ||
+      (id === "sync" && (own.length || config.devices_rgb)),
+  );
   return (
     <>
-      <PageHeading
-        title="Lighting studio"
-        description="One look for everything, or each part on its own."
-      />
-      {shown.length ? (
-        <Tabs
-          value={parts[tab] ? tab : "sync"}
-          onChange={setTab}
-          color="lime"
-          keepMounted={false}
-        >
-          <Tabs.List mb="lg">
-            <Tabs.Tab value="sync" leftSection={<RefreshCw size={16} />}>
-              Sync
+      <Tabs
+        value={shown.some((t) => t.id === tab) ? tab : shown[0].id}
+        onChange={setTab}
+        keepMounted={false}
+      >
+        <Tabs.List mb="md">
+          {shown.map(({ id, label }) => (
+            <Tabs.Tab key={id} value={id}>
+              {label}
             </Tabs.Tab>
-            {shown.map(({ id, label, Icon }) => (
-              <Tabs.Tab key={id} value={id} leftSection={<Icon size={16} />}>
-                {label}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-          <Tabs.Panel value="sync">
-            <SyncPanel config={config} save={save} parts={parts} />
-          </Tabs.Panel>
-          <Tabs.Panel value="keyboard">
-            <Stack gap="lg">
-              <KeyboardControls
-                config={config}
-                save={save}
-                saveToKeyboard={saveToKeyboard}
-              />
-              {config.kb_effect === "perkey" && (
-                <KeyPainter config={config} save={save} />
-              )}
-            </Stack>
-          </Tabs.Panel>
-          <Tabs.Panel value="mouse">
-            <MouseLighting write={write} config={config} save={save} />
-          </Tabs.Panel>
-          <Tabs.Panel value="board">
-            <BoardLighting
+          ))}
+        </Tabs.List>
+        <Tabs.Panel value="sync">
+          <SyncPanel
+            config={config}
+            save={save}
+            parts={parts}
+            snapshot={snapshot}
+          />
+        </Tabs.Panel>
+        <Tabs.Panel value="keyboard">
+          <Stack gap="md">
+            <KeyboardControls
               config={config}
               save={save}
-              board={board}
-              zones={parts.board?.zones.slice(0, config.zones.length)}
+              saveToKeyboard={saveToKeyboard}
             />
-          </Tabs.Panel>
-          <Tabs.Panel value="gpu">
-            <GpuLighting
-              config={config}
-              save={save}
-              gpu={gpu}
-              card={parts.gpu}
-            />
-          </Tabs.Panel>
-        </Tabs>
-      ) : (
-        <NoDevices
-          title={
-            Object.keys(parts).length
-              ? "None of your devices have lights the app can control"
-              : undefined
-          }
-        />
-      )}
+            {config.kb_effect === "perkey" && (
+              <KeyPainter config={config} save={save} />
+            )}
+          </Stack>
+        </Tabs.Panel>
+        <Tabs.Panel value="mouse">
+          <MouseLighting
+            key={config.profile}
+            write={write}
+            config={config}
+            save={save}
+          />
+        </Tabs.Panel>
+        <Tabs.Panel value="board">
+          <BoardLighting
+            config={config}
+            save={save}
+            board={snapshot.board || emptyReading}
+            zones={parts.board?.zones.slice(0, config.zones.length)}
+          />
+        </Tabs.Panel>
+        <Tabs.Panel value="gpu">
+          <GpuLighting
+            config={config}
+            save={save}
+            gpu={snapshot.gpu || emptyReading}
+            card={parts.gpu}
+          />
+        </Tabs.Panel>
+        <Tabs.Panel value="devices">
+          <OtherLighting
+            config={config}
+            save={save}
+            snapshot={snapshot}
+            call={call}
+          />
+        </Tabs.Panel>
+      </Tabs>
     </>
   );
 }

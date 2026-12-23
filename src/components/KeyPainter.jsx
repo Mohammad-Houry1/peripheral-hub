@@ -1,17 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Button, ColorInput, Group } from "@mantine/core";
-import { hinted } from "./hinted";
+import { Button, ColorInput, ColorSwatch } from "@mantine/core";
 import Panel from "./Panel";
+import Row from "./Row";
 import SectionTitle from "./SectionTitle";
 import { keyboardRows } from "../devices";
-import { hexRgb, swatches } from "../lighting";
-import css from "../App.module.css";
+import { glow, swatches } from "../lighting";
+import css from "./KeyPainter.module.css";
 
-// Legends glow in the key's color; an unlit key gets a dim gray legend.
-const legend = (hex) => {
-  const [r, g, b] = hexRgb("#" + hex);
-  return Math.max(r, g, b) < 40 ? "#4b534e" : "#" + hex;
-};
 const shifted = {
   "`": "~",
   1: "!",
@@ -78,24 +73,25 @@ export default function KeyPainter({ config, save }) {
       <SectionTitle
         title="Key colors"
         description="Click a key to paint it, or hold and drag across several. Start on a key that already has this color to erase."
+        action={
+          <Button
+            variant="default"
+            disabled={!Object.keys(config.keys).length}
+            onClick={() => save({ ...config, keys: {} }, "Key colors cleared")}
+          >
+            Clear key colors
+          </Button>
+        }
       />
-      <Group align="end" mb="md">
+      <Row name="Paint color">
         <ColorInput
-          label={hinted("Paint color", "The color a click puts on a key.")}
+          aria-label="Paint color"
           format="hex"
           value={brush}
           onChange={setBrush}
           swatches={swatches}
-          flex={1}
         />
-        <Button
-          variant="default"
-          disabled={!Object.keys(config.keys).length}
-          onClick={() => save({ ...config, keys: {} }, "Key colors cleared")}
-        >
-          Clear key colors
-        </Button>
-      </Group>
+      </Row>
       <div className={css.keyboard}>
         <div className={css.keyboardGrid}>
           {keyboardRows.map((row, r) => (
@@ -116,8 +112,7 @@ export default function KeyPainter({ config, save }) {
                     className={css.key}
                     style={{
                       gridColumn: `span ${w * 4}`,
-                      "--key": "#" + color,
-                      "--legend": legend(color),
+                      "--legend": glow("#" + color),
                     }}
                     disabled={!valid}
                     aria-label={`${name}: #${color}`}
@@ -157,14 +152,17 @@ export default function KeyPainter({ config, save }) {
       {used.length > 0 && (
         <div className={css.usedColors}>
           {used.map(([c, n]) => (
-            <button
+            <Button
               key={c}
+              variant="default"
+              leftSection={<ColorSwatch color={"#" + c} size={16} />}
+              rightSection={n}
               aria-label={`Paint with #${c}, on ${n} keys`}
               aria-pressed={brush.toUpperCase() === "#" + c}
               onClick={() => setBrush("#" + c)}
             >
-              <i style={{ background: "#" + c }} />#{c} <small>{n}</small>
-            </button>
+              #{c}
+            </Button>
           ))}
         </div>
       )}

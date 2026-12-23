@@ -1,6 +1,6 @@
 {
   "name": "peripheral-hub-studio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
+    "support": "node tools/support-pages.mjs",
     "installer": "set \"RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=~\" && tauri build"
   },
   "dependencies": {

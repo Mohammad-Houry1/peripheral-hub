@@ -1,19 +1,21 @@
 import React from "react";
-import { Alert, Badge, Button, Progress, Stack, Switch } from "@mantine/core";
-import { CircleAlert, ExternalLink } from "lucide-react";
+import { Button, Stack } from "@mantine/core";
+import { ExternalLink } from "lucide-react";
 import { api } from "../../api";
-import { hinted } from "../../components/hinted";
+import BatteryLevel from "../../components/BatteryLevel";
+import DeviceArt from "../../components/DeviceArt";
 import KeyboardControls from "../../components/KeyboardControls";
 import KeyPainter from "../../components/KeyPainter";
 import MouseLighting from "../../components/MouseLighting";
-import PageHeading from "../../components/PageHeading";
 import Panel from "../../components/Panel";
+import Row from "../../components/Row";
 import SectionTitle from "../../components/SectionTitle";
 import Status from "../../components/Status";
+import SwitchRow from "../../components/SwitchRow";
 import { shownBattery, time, timeLeft } from "../../readings";
 import MouseControls from "./components/MouseControls";
 import Standby from "./components/Standby";
-import css from "../../App.module.css";
+import css from "./DevicePage.module.css";
 
 export default function DevicePage({
   device: d,
@@ -26,122 +28,106 @@ export default function DevicePage({
   saveToKeyboard,
   setStandby,
   call,
-  go,
 }) {
-  const battery = shownBattery(r, last, config);
+  const battery = d.battery && shownBattery(r, last, config);
+  const read = r.updated || last?.time;
   return (
-    <>
-      <PageHeading
-        title={`${d.brand} ${d.name}`}
-        description={d.connection}
-        back={() => go("dashboard")}
-      />
-      <div className={css.detailGrid}>
-        <Panel className={css.detailHero}>
-          <div className={css.detailStatus}>
-            <Status r={r} device={d} />
-            <Badge variant="outline" color="gray">
-              {d.brand}
-            </Badge>
-          </div>
-          <div className={css.detailImage}>
-            {d.image ? (
-              <img src={d.image} alt={d.name} />
-            ) : (
-              <d.icon size={72} color="#1b231e" />
+    <Stack gap="md">
+      <div className={css.columns}>
+        <Panel className={css.device}>
+          <DeviceArt device={d} config={config} />
+          {battery && (
+            <BatteryLevel
+              name={d.name}
+              battery={battery}
+              note={
+                battery.old ??
+                timeLeft(d, r, estimate, true) ??
+                "Time left appears after about an hour of wireless use and a 5% drop."
+              }
+            />
+          )}
+          <dl className={css.facts}>
+            <dt>Status</dt>
+            <dd>
+              <Status r={r} device={d} />
+            </dd>
+            <dt>Brand</dt>
+            <dd>{d.brand}</dd>
+            {d.connection && (
+              <>
+                <dt>Connection</dt>
+                <dd>{d.connection}</dd>
+              </>
             )}
-          </div>
-          <h2>{d.name}</h2>
-          <p className={css.muted}>{r.status || "Awaiting hardware"}</p>
-          {d.battery && (
-            <>
-              <div className={css.batteryTitle}>
-                <span>Battery level</span>
-                <strong>{battery.text}</strong>
-              </div>
-              <Progress
-                aria-label={`${d.name} battery`}
-                value={battery.value}
-                color={battery.color}
-                size="lg"
-              />
-              <p className={css.muted}>
-                {battery.old ??
-                  timeLeft(d, r, estimate, true) ??
-                  "Time left appears after about an hour of wireless use and a 5% drop."}
-              </p>
-            </>
-          )}
-          <div className={css.detailMeta}>
-            <span>Connection</span>
-            <b>{d.connection}</b>
-            <span>Last reading</span>
-            <b>{time(r.updated || last?.time)}</b>
-          </div>
+            <dt>Reading</dt>
+            <dd>{r.status || "Awaiting hardware"}</dd>
+            {read > 0 && (
+              <>
+                <dt>Last read</dt>
+                <dd>{time(read)}</dd>
+              </>
+            )}
+          </dl>
         </Panel>
-        <Stack gap="lg">
-          {d.id === "mouse" && (
+        <Stack gap="md">
+          {!d.full && (
+            <Panel>
+              <SectionTitle title="Settings" />
+              <Row text="For this model the app does battery and lights, where it has them. Lights are under Lighting, Other devices. All other settings stay in the maker's own app." />
+            </Panel>
+          )}
+          {d.full && d.id === "mouse" && (
             <>
-              <MouseControls write={write} />
-              <MouseLighting write={write} config={config} save={save} />
+              <MouseControls
+                key={config.profile}
+                config={config}
+                write={write}
+              />
+              <MouseLighting
+                key={config.profile + " light"}
+                write={write}
+                config={config}
+                save={save}
+              />
             </>
           )}
-          {d.id === "keyboard" && (
+          {d.full && d.id === "keyboard" && (
             <KeyboardControls
               config={config}
               save={save}
               saveToKeyboard={saveToKeyboard}
             />
           )}
-          {d.id === "headset" && (
+          {d.full && d.id === "headset" && (
             <Panel>
-              <SectionTitle
-                title="Headset"
-                description="Battery only. Volume, mic and EQ stay in Windows."
+              <SectionTitle title="Battery and sound" />
+              <SwitchRow
+                name="Experimental active queries"
+                text="Asks the receiver for battery every 3 minutes, which can interrupt audio. Turned off, readings only arrive when the level changes, roughly every 30 minutes."
+                checked={config.headset_queries}
+                onChange={(on) => save({ ...config, headset_queries: on })}
               />
-              <Alert color="yellow" icon={<CircleAlert size={18} />}>
-                By default the app waits for the receiver to report battery.
-                Active queries are experimental and can interrupt audio.
-              </Alert>
-              <div className={css.settingRow}>
-                <div>
-                  <strong>
-                    {hinted(
-                      "Experimental active queries",
-                      "The app asks the receiver for battery every 3 minutes. Turned off, readings only arrive when the level changes, roughly every 30 minutes.",
-                    )}
-                  </strong>
-                  <p>Ask the receiver for battery every 3 minutes.</p>
-                </div>
-                <Switch
-                  aria-label="Experimental active queries"
-                  checked={config.headset_queries}
-                  onChange={(e) =>
-                    save({
-                      ...config,
-                      headset_queries: e.currentTarget.checked,
-                    })
-                  }
-                />
-              </div>
               <Standby onApply={setStandby} />
-              <Button
-                variant="light"
-                color="lime"
-                leftSection={<ExternalLink size={16} />}
-                onClick={() => call(api.sound)}
+              <Row
+                name="Volume, mic and EQ"
+                text="These stay in Windows sound settings."
               >
-                Open Windows sound settings
-              </Button>
+                <Button
+                  variant="default"
+                  leftSection={<ExternalLink size={16} />}
+                  onClick={() => call(() => api.open("sound"))}
+                >
+                  Open sound settings
+                </Button>
+              </Row>
             </Panel>
           )}
         </Stack>
       </div>
-      {d.id === "keyboard" && config.kb_effect === "perkey" && (
-        <div className={css.fullRow}>
-          <KeyPainter config={config} save={save} />
-        </div>
+      {d.full && d.id === "keyboard" && config.kb_effect === "perkey" && (
+        <KeyPainter config={config} save={save} />
       )}
-    </>
+    </Stack>
   );
 }

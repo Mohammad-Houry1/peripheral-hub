@@ -1,7 +1,7 @@
 use crate::{
     devices::{self, Command, Event, Snapshot},
     model::{self, Config, Sample},
-    protocol::{mouse_reports, MouseAction},
+    shortcuts::Shortcuts,
 };
 use serde::Serialize;
 use std::{
@@ -44,6 +44,7 @@ struct Dashboard {
 struct Hub {
     data: Arc<Mutex<Dashboard>>,
     tx: mpsc::Sender<Command>,
+    shortcuts: Shortcuts,
     worker: Mutex<Option<thread::JoinHandle<()>>>,
 }
 fn wide(s: &str) -> Vec<u16> {
@@ -188,13 +189,7 @@ fn apply_config(app: &AppHandle, mut config: Config, confirmed: bool) -> Result<
     let hub = app.state::<Hub>();
     config.validate();
     let mut d = hub.data.lock().map_err(|e| e.to_string())?;
-    if !confirmed
-        && ((config.headset_queries && !d.config.headset_queries)
-            || (config.keyboard_rgb && !d.config.keyboard_rgb)
-            || (config.sync_mouse && !d.config.sync_mouse)
-            || (config.board_rgb && !d.config.board_rgb)
-            || (config.gpu_rgb && !d.config.gpu_rgb))
-    {
+    if !confirmed && config.needs_consent(&d.config) {
         return Err("Confirm the experimental controls before enabling them.".into());
     }
     if config.startup != d.config.startup || config.startup {
@@ -204,6 +199,7 @@ fn apply_config(app: &AppHandle, mut config: Config, confirmed: bool) -> Result<
     hub.tx
         .send(Command::Settings(config.clone()))
         .map_err(|e| e.to_string())?;
+    hub.shortcuts.set(&config.shortcuts);
     d.config = config.clone();
     // The tray menu is built on the main thread, which may be waiting for this lock.
     drop(d);
@@ -218,20 +214,8 @@ fn refresh_devices(hub: State<'_, Hub>) -> Result<(), String> {
     hub.tx.send(Command::Refresh).map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn write_mouse(
-    hub: State<'_, Hub>,
-    actions: Vec<MouseAction>,
-    confirmed: bool,
-) -> Result<(), String> {
-    if !confirmed {
-        return Err("Explicit confirmation required".into());
-    }
-    if mouse_reports(&actions).is_none() {
-        return Err("Invalid or unsupported mouse setting".into());
-    }
-    hub.tx
-        .send(Command::MouseWrite(actions))
-        .map_err(|e| e.to_string())
+fn resend_mouse(hub: State<'_, Hub>) -> Result<(), String> {
+    hub.tx.send(Command::MouseResend).map_err(|e| e.to_string())
 }
 #[tauri::command]
 fn set_headset_standby(hub: State<'_, Hub>, minutes: u8, confirmed: bool) -> Result<(), String> {
@@ -293,24 +277,74 @@ fn test_notification(app: AppHandle, hub: State<'_, Hub>) {
         true,
     );
 }
+/// Opens one of a few fixed pages, so the dashboard can't open anything else.
 #[tauri::command]
-fn open_sound() -> Result<(), String> {
+fn open_page(page: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    unsafe {
-        let h = ShellExecuteW(
+    let address = match page {
+        "sound" => "ms-settings:sound",
+        "download" => "https://github.com/Mohammad-Houry1/peripheral-hub/releases/latest",
+        "supported" => {
+            "https://github.com/Mohammad-Houry1/peripheral-hub/blob/main/docs/supported/README.md"
+        }
+        _ => return Err("Unknown page".into()),
+    };
+    let h = unsafe {
+        ShellExecuteW(
             std::ptr::null_mut(),
             wide("open").as_ptr(),
-            wide("ms-settings:sound").as_ptr(),
+            wide(address).as_ptr(),
             std::ptr::null(),
             std::ptr::null(),
             SW_SHOWNORMAL,
-        );
-        if h as usize <= 32 {
-            Err("Could not open Windows Sound Settings".into())
-        } else {
-            Ok(())
+        )
+    };
+    if h as usize <= 32 {
+        return Err(format!("Couldn't open {address}"));
+    }
+    Ok(())
+}
+/// Asks where to save a backup. None if cancelled.
+fn pick_backup_path() -> Option<String> {
+    use windows_sys::Win32::UI::{Controls::Dialogs::*, WindowsAndMessaging::GetForegroundWindow};
+    let mut path = wide("peripheral-hub-backup.json");
+    path.resize(1024, 0);
+    let filter = wide("Backup (*.json)\0*.json\0");
+    let (title, extension) = (wide("Save a backup"), wide("json"));
+    unsafe {
+        let mut o: OPENFILENAMEW = std::mem::zeroed();
+        o.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+        o.hwndOwner = GetForegroundWindow();
+        o.lpstrFilter = filter.as_ptr();
+        o.lpstrFile = path.as_mut_ptr();
+        o.nMaxFile = path.len() as u32;
+        o.lpstrTitle = title.as_ptr();
+        o.lpstrDefExt = extension.as_ptr();
+        o.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+        if GetSaveFileNameW(&mut o) == 0 {
+            return None;
         }
     }
+    let end = path.iter().position(|c| *c == 0)?;
+    Some(String::from_utf16_lossy(&path[..end]))
+}
+/// Saves all settings and profiles to a file the user picks. False if they cancel.
+#[tauri::command(async)]
+fn save_backup(app: AppHandle, hub: State<'_, Hub>) -> Result<bool, String> {
+    let config = hub.data.lock().map_err(|e| e.to_string())?.config.clone();
+    let backup = serde_json::json!({
+        "app": "Peripheral Hub",
+        "version": app.package_info().version.to_string(),
+        "settings": config,
+    });
+    // The dialog wants a thread of its own that nothing else has set up.
+    let path = thread::spawn(pick_backup_path).join();
+    let Some(path) = path.map_err(|_| "The save window failed")? else {
+        return Ok(false);
+    };
+    let text = serde_json::to_vec_pretty(&backup).map_err(|e| e.to_string())?;
+    fs::write(path, text).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 #[tauri::command]
 fn close_dashboard(app: AppHandle) -> Result<(), String> {
@@ -443,7 +477,7 @@ fn tray_battery(s: &Snapshot, c: &Config) -> Option<(u8, [u8; 3])> {
 fn tray_menu(app: &AppHandle, c: &Config) -> tauri::Result<Menu<tauri::Wry>> {
     let open = MenuItem::with_id(app, "open", "Open dashboard", true, None::<&str>)?;
     let refresh = MenuItem::with_id(app, "refresh", "Refresh peripherals", true, None::<&str>)?;
-    let profiles = Submenu::with_id(app, "profiles", "Lighting profile", c.profile_shows())?;
+    let profiles = Submenu::with_id(app, "profiles", "Profile", c.profile_shows())?;
     for p in &c.profiles {
         profiles.append(&CheckMenuItem::with_id(
             app,
@@ -454,6 +488,14 @@ fn tray_menu(app: &AppHandle, c: &Config) -> tauri::Result<Menu<tauri::Wry>> {
             None::<&str>,
         )?)?;
     }
+    let dark = CheckMenuItem::with_id(
+        app,
+        "lights",
+        "All lights off",
+        true,
+        c.lights_off,
+        None::<&str>,
+    )?;
     let mute = CheckMenuItem::with_id(
         app,
         "mute",
@@ -466,7 +508,9 @@ fn tray_menu(app: &AppHandle, c: &Config) -> tauri::Result<Menu<tauri::Wry>> {
     let line = PredefinedMenuItem::separator(app)?;
     Menu::with_items(
         app,
-        &[&open, &refresh, &line, &profiles, &mute, &line, &quit],
+        &[
+            &open, &refresh, &line, &dark, &profiles, &mute, &line, &quit,
+        ],
     )
 }
 /// Changes the settings from the tray menu.
@@ -495,6 +539,7 @@ fn create_tray(app: &AppHandle, config: &Config) -> tauri::Result<()> {
             "refresh" => {
                 let _ = app.state::<Hub>().tx.send(Command::Refresh);
             }
+            "lights" => change_config(app, |c| c.lights_off = !c.lights_off),
             "mute" => change_config(app, |c| c.quiet = !c.quiet),
             "quit" => app.exit(0),
             id => {
@@ -544,13 +589,14 @@ pub fn run() -> tauri::Result<()> {
             dashboard,
             save_settings,
             refresh_devices,
-            write_mouse,
+            resend_mouse,
             save_keyboard,
             set_headset_standby,
             battery_history,
             hardware_inventory,
             test_notification,
-            open_sound,
+            open_page,
+            save_backup,
             close_dashboard,
             quit
         ])
@@ -567,12 +613,31 @@ pub fn run() -> tauri::Result<()> {
             }));
             let (tx, rx) = mpsc::channel();
             let (events_tx, events_rx) = mpsc::channel();
+            let (keys, shortcut_tx) = (config.shortcuts.clone(), events_tx.clone());
             let worker = thread::spawn(move || devices::worker(config, rx, events_tx));
+            let shortcuts = Shortcuts::start(
+                {
+                    let app = app.handle().clone();
+                    move |action| {
+                        change_config(&app, |c| match action {
+                            "lights" => c.lights_off = !c.lights_off,
+                            "next" => c.step_profile(1),
+                            _ => c.step_profile(-1),
+                        })
+                    }
+                },
+                move |keys| {
+                    let text = format!("Another program already uses {keys}. Pick other keys.");
+                    let _ = shortcut_tx.send(Event::Reply("Shortcuts", Err(text)));
+                },
+            );
             app.manage(Hub {
                 data: data.clone(),
                 tx,
+                shortcuts,
                 worker: Mutex::new(Some(worker)),
             });
+            app.state::<Hub>().shortcuts.set(&keys);
             let handle = app.handle().clone();
             thread::spawn(move || {
                 let mut shown = None;
@@ -612,7 +677,8 @@ pub fn run() -> tauri::Result<()> {
                             // An open dashboard shows the result itself.
                             let text = format!("{title}: {body}");
                             let _ = handle.emit("hub-result", Outcome { title, text, error });
-                            let toast = !muted(&data) && !dashboard_open(&handle);
+                            // Success is only worth a pop-up where you asked for it.
+                            let toast = error && !muted(&data) && !dashboard_open(&handle);
                             let kind = if error { "warning" } else { "info" };
                             push_notice(&handle, &data, kind, title.into(), body, toast)
                         }
@@ -639,8 +705,8 @@ pub fn run() -> tauri::Result<()> {
             }
         })
         .build(tauri::generate_context!())?;
-    app.run(|app, event| match event {
-        tauri::RunEvent::ExitRequested { code, api, .. } => {
+    app.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
             if code.is_none() {
                 api.prevent_exit();
             } else if let Some(hub) = app.try_state::<Hub>() {
@@ -652,7 +718,6 @@ pub fn run() -> tauri::Result<()> {
                 }
             }
         }
-        _ => {}
     });
     Ok(())
 }

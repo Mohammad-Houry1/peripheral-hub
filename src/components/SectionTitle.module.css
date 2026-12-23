@@ -1,0 +1,20 @@
+.sectionTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 24px;
+  margin-bottom: 16px;
+}
+.sectionTitle p {
+  max-width: 64ch;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+/* A button is higher than the title. This centers it on the title without moving the title. */
+.sectionTitle > :nth-child(2) {
+  margin-block: -7px;
+}

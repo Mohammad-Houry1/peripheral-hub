@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { SegmentedControl, Table } from "@mantine/core";
 import { useElementSize } from "@mantine/hooks";
-import { Battery } from "lucide-react";
+import Empty from "../../../components/Empty";
+import SectionTitle from "../../../components/SectionTitle";
 import css from "./BatteryChart.module.css";
 const series = [
-  { id: "mouse", label: "Mouse", color: "#66a80f" },
+  { id: "mouse", label: "Mouse", color: "#f2f2f0" },
   { id: "headset", label: "Headset", color: "#3987e5" },
 ];
 const ranges = [
@@ -15,7 +16,7 @@ const ranges = [
 // A longer silence means the device was asleep or off, so the line breaks there.
 const GAP = 45 * 60;
 const HEIGHT = 230;
-const pad = { top: 12, right: 14, bottom: 24, left: 38 };
+const pad = { top: 12, right: 14, bottom: 24, left: 44 };
 const at = (t, options) => new Date(t * 1000).toLocaleString([], options);
 const full = {
   month: "short",
@@ -100,33 +101,26 @@ export default function BatteryChart({ history, low }) {
     .sort((a, b) => b.time - a.time);
   return (
     <>
-      <div className={css.controls}>
-        <SegmentedControl
-          size="xs"
-          aria-label="Time range"
-          data={ranges}
-          value={range}
-          onChange={(v) => {
-            setRange(v);
-            setCursor(null);
-          }}
-        />
-        <div className={css.legend}>
-          {series.map((s) => (
-            <span key={s.id}>
-              <i style={{ background: s.color }} />
-              {s.label}
-            </span>
-          ))}
-        </div>
-      </div>
+      <SectionTitle
+        title="Battery history"
+        action={
+          <SegmentedControl
+            w={280}
+            aria-label="Time range"
+            data={ranges}
+            value={range}
+            onChange={(v) => {
+              setRange(v);
+              setCursor(null);
+            }}
+          />
+        }
+      />
       <div ref={ref} className={css.plot}>
         {!samples.length ? (
-          <div className={css.empty}>
-            <Battery size={28} />
-            <strong>No readings in this period</strong>
-            <span>Battery readings appear here as they come in.</span>
-          </div>
+          <Empty title="No readings in this period">
+            Battery readings appear here as they come in.
+          </Empty>
         ) : (
           width > 0 && (
             <svg
@@ -253,6 +247,14 @@ export default function BatteryChart({ history, low }) {
             ))}
           </div>
         )}
+      </div>
+      <div className={css.legend}>
+        {series.map((s) => (
+          <span key={s.id}>
+            <i style={{ background: s.color }} />
+            {s.label}
+          </span>
+        ))}
       </div>
       {changes.length > 0 && (
         <details className={css.details}>

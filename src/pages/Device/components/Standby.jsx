@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { Button, Group, Select } from "@mantine/core";
-import { hinted } from "../../../components/hinted";
+import { Button, Select } from "@mantine/core";
+import Row from "../../../components/Row";
 import { lastSent } from "../../../sent";
 
 export default function Standby({ onApply }) {
@@ -8,12 +8,12 @@ export default function Standby({ onApply }) {
     String(lastSent().Standby ?? 15),
   );
   return (
-    <Group align="end" mb="md">
+    <Row
+      name="Turn off when idle"
+      text="The headset powers itself off after this long without use. Press its power button to turn it back on."
+    >
       <Select
-        label={hinted(
-          "Turn off when idle",
-          "The headset powers itself off after this long without use. Press its power button to turn it back on.",
-        )}
+        aria-label="Turn off when idle"
         data={[
           ...["5", "15", "30", "45", "60"].map((v) => ({
             value: v,
@@ -23,11 +23,10 @@ export default function Standby({ onApply }) {
         ]}
         value={minutes}
         onChange={(v) => setMinutes(v || "15")}
-        flex={1}
       />
-      <Button variant="light" onClick={() => onApply(+minutes)}>
+      <Button flex="none" onClick={() => onApply(+minutes)}>
         Apply
       </Button>
-    </Group>
+    </Row>
   );
 }

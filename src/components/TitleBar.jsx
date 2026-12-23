@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Command, Copy, Minus, Square, X } from "lucide-react";
+import { Copy, Minus, Square, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api";
-import css from "../App.module.css";
+import css from "./TitleBar.module.css";
 
 // Replaces the Windows title bar (the window is created without one).
 export default function TitleBar() {
@@ -18,10 +18,6 @@ export default function TitleBar() {
   }, [win]);
   return (
     <div className={css.titlebar} data-tauri-drag-region>
-      <span className={css.titleMark}>
-        <Command size={11} strokeWidth={3} />
-      </span>
-      <span className={css.titleText}>Peripheral Hub</span>
       <div className={css.windowButtons}>
         <button aria-label="Minimize" onClick={() => win.minimize()}>
           <Minus size={16} strokeWidth={1.6} />

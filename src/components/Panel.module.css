@@ -1,0 +1,12 @@
+.panel {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 24px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+@media (max-width: 1100px) {
+  .panel {
+    padding: 16px;
+  }
+}

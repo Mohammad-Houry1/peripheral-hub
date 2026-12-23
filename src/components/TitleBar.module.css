@@ -1,0 +1,26 @@
+.titlebar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  height: 32px;
+  background: var(--bg);
+}
+.windowButtons {
+  display: flex;
+}
+.windowButtons button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.windowButtons button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.windowButtons .closeButton:hover {
+  background: #c42b1c;
+  color: #fff;
+}

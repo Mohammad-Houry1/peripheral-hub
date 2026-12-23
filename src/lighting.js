@@ -14,6 +14,8 @@ export const rgbHex = (c) =>
   "#" + c.map((x) => x.toString(16).padStart(2, "0")).join("");
 export const hexRgb = (h) =>
   [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+// A color as a light on dark plastic: nearly black would vanish, so it turns gray like an unlit LED.
+export const glow = (hex) => (Math.max(...hexRgb(hex)) < 40 ? "#80807c" : hex);
 // Effects the app animates itself; the keyboard only ever receives plain frames.
 // color: the effect uses the main color.
 export const kbEffectGroups = [
@@ -144,29 +146,50 @@ export const zoneEffects = [
 ];
 export const zoneLabel = (z) =>
   zoneEffects.find((e) => e.value === z.effect).label;
+export const defaultZone = {
+  sync: true,
+  effect: "static",
+  color: "8B5CF6",
+  brightness: 100,
+  speed: 50,
+};
 export const withZone = (config, i, part) => ({
   ...config,
   zones: config.zones.map((z, j) => (j === i ? { ...z, ...part } : z)),
 });
-// The lighting fields a profile stores.
-export const lit = ({
-  color,
-  brightness,
-  rgb_enabled,
-  kb_effect,
-  kb_speed,
-  keys,
-}) => ({
-  color,
-  brightness,
-  rgb_enabled,
-  kb_effect,
-  kb_speed,
-  keys,
-});
-// Whether anything shows the active profile's lighting.
+// The settings a profile stores: all lighting, and the mouse's own settings.
+const kept = [
+  "color",
+  "brightness",
+  "rgb_enabled",
+  "kb_effect",
+  "kb_speed",
+  "keys",
+  "mouse",
+  "sync_mouse",
+  "zones",
+  "gpu",
+  "device_looks",
+];
+export const profileOf = (c) => Object.fromEntries(kept.map((k) => [k, c[k]]));
+// Whether switching profiles changes anything on this PC.
 export const profileShows = (c) =>
   c.keyboard_rgb ||
   c.sync_mouse ||
-  (c.board_rgb && c.zones.some((z) => z.sync)) ||
-  (c.gpu_rgb && c.gpu.sync);
+  c.board_rgb ||
+  c.gpu_rgb ||
+  c.devices_rgb ||
+  c.mouse.length > 0;
+// How a device without its own page is lit: like everything else until it gets a look of its own.
+export const lookOf = (config, name) =>
+  config.device_looks[name] ?? defaultZone;
+export const withLook = (config, name, part) => ({
+  ...config,
+  device_looks: {
+    ...config.device_looks,
+    [name]: { ...lookOf(config, name), ...part },
+  },
+});
+// Those devices that the app lights now, by name.
+export const liveDevices = (snapshot) =>
+  (snapshot.devices ?? []).filter((d) => d.status === "On").map((d) => d.name);

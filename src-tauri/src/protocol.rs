@@ -268,8 +268,8 @@ pub fn hyperx_ack(sent: &[u8; 65], reply: &[u8]) -> bool {
         && reply[..3] == sent[1..4]
         && (sent[1] == 0x30 && reply[3] == 0x3c || reply[3..6] == [2, 0xec, 0xac])
 }
-// Gigabyte's IT5711 lighting chip (048D:5711), 64-byte feature reports. The zones of each board
-// are in hardware.json.
+// Gigabyte's lighting chips, 64-byte feature reports. `new` is the IT5711 (048D:5711), which has
+// three more zones. The zones of each board are in support/motherboards.json.
 pub fn board_command(bytes: &[u8]) -> [u8; 64] {
     let mut p = [0; 64];
     p[0] = 0xcc;
@@ -277,21 +277,24 @@ pub fn board_command(bytes: &[u8]) -> [u8; 64] {
     p
 }
 /// Shows the colors sent since the last commit.
-pub fn board_commit() -> [u8; 64] {
-    board_command(&[0x28, 0xff, 0x07])
+pub fn board_commit(new: bool) -> [u8; 64] {
+    board_command(&[0x28, 0xff, if new { 0x07 } else { 0 }])
 }
 /// Takes the chip over: Windows Dynamic Lighting off, every zone cleared, music mode off, chip
 /// effects on for the addressable headers and up to 256 LEDs on each. Nothing here is saved to
 /// the chip's flash; commands 0x33, 0x47 and 0x5E would, so never send those.
-pub fn board_setup() -> Vec<[u8; 64]> {
+pub fn board_setup(new: bool) -> Vec<[u8; 64]> {
     let mut v = vec![board_command(&[0x48, 0])];
     v.extend(
         (0x20..=0x27)
-            .chain(0x90..=0x92)
+            .chain(0x90..if new { 0x93 } else { 0x90 })
             .map(|zone| board_command(&[zone])),
     );
-    v.push(board_commit());
-    v.extend([[0x31, 0, 0], [0x32, 0, 0], [0x34, 0x22, 0x02]].map(|c| board_command(&c)));
+    v.push(board_commit(new));
+    v.extend([[0x31, 0, 0], [0x32, 0, 0]].map(|c| board_command(&c)));
+    if new {
+        v.push(board_command(&[0x34, 0x22, 0x02]));
+    }
     v
 }
 /// One steady color on a zone. Every LED on a header gets the same color.
@@ -315,9 +318,15 @@ mod board_tests {
         );
         assert_eq!(board_zone(9, [0; 3])[..6], [0xcc, 0x91, 0, 2, 0, 0]);
         // Never the commands that write calibration or the saved state to flash.
-        assert!(board_setup()
-            .iter()
-            .all(|p| p[0] == 0xcc && ![0x33, 0x47, 0x5e].contains(&p[1])));
+        for new in [true, false] {
+            assert!(board_setup(new)
+                .iter()
+                .all(|p| p[0] == 0xcc && ![0x33, 0x47, 0x5e].contains(&p[1])));
+        }
+        // The older chips have no zones past 7 and commit differently.
+        assert!(board_setup(false).iter().all(|p| p[1] < 0x90));
+        assert_eq!(board_commit(false)[..4], [0xcc, 0x28, 0xff, 0]);
+        assert_eq!(board_commit(true)[..4], [0xcc, 0x28, 0xff, 7]);
     }
 }
 #[cfg(test)]
@@ -365,7 +374,7 @@ mod tests {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MouseAction {
     Lighting {
         effect: u8,
@@ -388,6 +397,14 @@ pub enum MouseAction {
     Sleep(u8),
 }
 impl MouseAction {
+    pub fn same_kind(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+    /// Puts the setting in a list that holds one of each kind.
+    pub fn put(self, list: &mut Vec<Self>) {
+        list.retain(|a| !a.same_kind(&self));
+        list.push(self);
+    }
     pub fn reports(&self) -> Option<Vec<[u8; 65]>> {
         let mut b = [0u8; 65];
         b[3] = 2;

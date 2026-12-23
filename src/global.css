@@ -1,18 +1,28 @@
+@font-face {
+  font-family: Barlow;
+  src: url("./assets/fonts/barlow-400.woff2") format("woff2");
+  font-weight: 400;
+}
+@font-face {
+  font-family: Barlow;
+  src: url("./assets/fonts/barlow-600.woff2") format("woff2");
+  font-weight: 600;
+}
 :root {
-  font-family:
-    Inter,
-    Segoe UI,
-    system-ui,
-    sans-serif;
-  color: #edf2ef;
-  background: #111714;
+  color: var(--text);
+  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --surface: #1b211e;
-  --border: #303934;
-  --muted: #a4afa9;
-  --accent: #b9f77f;
+  /* Neutral grays from the theme in main.jsx. The only bright color is --light: the color your
+     hardware shows, set in App.jsx. */
+  --bg: var(--mantine-color-dark-8);
+  --surface: var(--mantine-color-dark-7);
+  --raised: var(--mantine-color-dark-6);
+  --line: var(--mantine-color-dark-5);
+  --muted: var(--mantine-color-dark-2);
+  --text: var(--mantine-color-dark-0);
+  --warning: #e8b04a;
 }
 * {
   box-sizing: border-box;
@@ -30,18 +40,39 @@ button {
 }
 button:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.25;
+}
+h1 {
+  font-size: var(--mantine-font-size-xl);
+}
+h2,
+h3 {
+  font-size: var(--mantine-font-size-lg);
+}
+p {
+  margin: 0;
+}
+/* The "on" track is light, so its thumb is dark. */
+.mantine-Switch-input:checked + .mantine-Switch-track {
+  --switch-thumb-bg: var(--bg);
 }
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #424c45;
-  border-radius: 10px;
+  background: var(--mantine-color-dark-4);
+  border-radius: 4px;
 }
 ::selection {
-  background: #709745;
-  color: #111;
+  background: var(--text);
+  color: var(--bg);
 }

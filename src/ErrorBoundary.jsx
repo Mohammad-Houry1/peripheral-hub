@@ -18,7 +18,7 @@ export default class ErrorBoundary extends React.Component {
         <p>{String(this.state.error)}</p>
         <Button
           variant="default"
-          size="xs"
+          mt="xs"
           onClick={() => this.setState({ error: null })}
         >
           Try again

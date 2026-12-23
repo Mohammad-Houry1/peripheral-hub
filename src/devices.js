@@ -1,28 +1,34 @@
 import { Mouse, Keyboard, Headphones } from "lucide-react";
-import hardware from "./hardware.json";
+import { defaultZone, profileOf } from "./lighting";
 
-const images = import.meta.glob("./assets/*.png", {
-  eager: true,
-  import: "default",
-});
-// What the app controls, by kind. The models it knows are in hardware.json.
+import headset from "./assets/headset.svg?raw";
+import keyboard from "./assets/keyboard.svg?raw";
+import mouse from "./assets/mouse.svg?raw";
+
+// What the app controls, by kind. The desktop app says which model it found.
 const kinds = {
-  mouse: { icon: Mouse, accent: "#b9f77f", battery: true },
-  headset: { icon: Headphones, accent: "#8dbafb", battery: true },
-  keyboard: { icon: Keyboard, accent: "#eac6f7", battery: false },
+  mouse: { icon: Mouse, image: mouse, battery: true },
+  headset: { icon: Headphones, image: headset, battery: true },
+  keyboard: { icon: Keyboard, image: keyboard, battery: false },
   board: {},
   gpu: {},
 };
-// Everything known about this PC's hardware: { mouse: {...}, board: {...} }, from { mouse: "name" }.
-export const describe = (names) =>
+// Everything known about this PC's hardware, by kind, from the models found.
+export const describe = (models) =>
   Object.fromEntries(
-    Object.keys(kinds).flatMap((id) => {
-      const model = hardware[id].find((m) => m.name === names[id]);
-      if (!model) return [];
-      const image = images[`./assets/${model.image}`];
-      return [[id, { id, ...kinds[id], ...model, image }]];
+    Object.entries(kinds).flatMap(([id, kind]) => {
+      const model = models[id];
+      if (!model?.name) return [];
+      const battery = kind.battery && (model.full || model.battery);
+      return [[id, { id, ...kind, ...model, battery }]];
     }),
   );
+// The parts with lights of their own page: other mice and keyboards are among the other devices.
+export const ownLights = ({ mouse, keyboard, ...parts }) => ({
+  ...parts,
+  ...(mouse?.full && { mouse }),
+  ...(keyboard?.full && { keyboard }),
+});
 export const emptyReading = {
   present: false,
   percent: null,
@@ -30,14 +36,7 @@ export const emptyReading = {
   status: "Waiting for hardware scan",
   updated: 0,
 };
-const defaultZone = {
-  sync: true,
-  effect: "static",
-  color: "8B5CF6",
-  brightness: 100,
-  speed: 50,
-};
-export const defaultConfig = {
+const defaults = {
   low: 20,
   critical: 10,
   interval: 60,
@@ -54,20 +53,21 @@ export const defaultConfig = {
   keys: {},
   sync_mouse: false,
   board_rgb: false,
-  zones: hardware.board[0].zones.map(() => ({ ...defaultZone })),
+  // As many as any motherboard has.
+  zones: Array.from({ length: 8 }, () => ({ ...defaultZone })),
   gpu_rgb: false,
   gpu: { ...defaultZone },
-  profiles: [
-    {
-      name: "Main",
-      color: "B9F77F",
-      brightness: 50,
-      rgb_enabled: true,
-      kb_effect: "static",
-      kb_speed: 50,
-      keys: {},
-    },
-  ],
+  lights_off: false,
+  mouse: [],
+  devices_rgb: false,
+  device_looks: {},
+  shortcuts: {},
+  // Off until the saved settings are in: they decide whether to ask.
+  check_updates: false,
+};
+export const defaultConfig = {
+  ...defaults,
+  profiles: [{ name: "Main", ...profileOf(defaults) }],
 };
 // ANSI Alloy Origins Core as [label, LED value, width in key units, screen-reader name]; a bare number is a gap.
 // LED values follow OpenRGB's hyperx_core_default_values.
