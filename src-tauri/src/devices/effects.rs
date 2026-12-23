@@ -171,6 +171,31 @@ pub fn zone_color(c: &Config, z: &Zone, t: f64) -> [u8; 3] {
     look.kb_effect = zone_effect(&look.kb_effect).into();
     keyboard_colors(&look, t, &[f64::NEG_INFINITY; 94])[0]
 }
+/// The same for a graphics card that plays its light by itself. What doesn't show stays 0, so that
+/// changing it sends nothing.
+pub fn zone_play(c: &Config, z: &Zone) -> Look {
+    let mut look = zone_look(c, z);
+    let effect = match zone_effect(&look.kb_effect) {
+        _ if look.lights_off || !look.rgb_enabled => Effect::Solid,
+        "static" => Effect::Solid,
+        "breathing" => Effect::Breathing,
+        _ => Effect::Cycle,
+    };
+    look.kb_effect = "static".into();
+    let color = keyboard_colors(&look, 0.0, &[f64::NEG_INFINITY; 94])[0];
+    let (speed, brightness) = (look.kb_speed, look.brightness);
+    let (color, brightness, speed) = match effect {
+        Effect::Solid => (color, 0, 0),
+        Effect::Breathing => (color, 0, speed),
+        Effect::Cycle => ([0; 3], brightness, speed),
+    };
+    Look {
+        effect,
+        color,
+        brightness,
+        speed,
+    }
+}
 pub fn zone_colors(c: &Config, t: f64) -> Vec<[u8; 3]> {
     c.zones.iter().map(|z| zone_color(c, z, t)).collect()
 }

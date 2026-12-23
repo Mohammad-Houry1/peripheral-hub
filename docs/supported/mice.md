@@ -4,11 +4,44 @@
 
 [← All supported hardware](README.md)
 
-[Corsair](#corsair) (14) · [Glorious](#glorious) (2) · [HyperX](#hyperx) (6) · [Logitech](#logitech) (32) · [Razer](#razer) (69) · [SteelSeries](#steelseries) (23)
+[ASUS](#asus) (28) · [Corsair](#corsair) (28) · [Glorious](#glorious) (2) · [HyperX](#hyperx) (6) · [Logitech](#logitech) (32) · [Razer](#razer) (69) · [SteelSeries](#steelseries) (24)
 
 ✅ means someone has tried it on the real thing. The others use commands known from public research on that exact model, but nobody has confirmed them with this app yet. If you have one, please [say how it went](https://github.com/Mohammad-Houry1/peripheral-hub/issues).
 
 With their own page of settings: **Glorious Model D Wireless** (lights, battery, DPI, polling rate and more), **Glorious Model O Wireless** (lights, battery, DPI, polling rate and more).
+
+## ASUS
+
+| Model | Lights | Battery |
+| --- | --- | --- |
+| ROG Chakram | Yes | – |
+| ROG Chakram Core | Yes | – |
+| ROG Chakram X | Yes | – |
+| ROG Gladius II | Yes | – |
+| ROG Gladius II Core | Yes | – |
+| ROG Gladius II Origin | Yes | – |
+| ROG Gladius II Origin COD | Yes | – |
+| ROG Gladius II Wireless | Yes | – |
+| ROG Gladius III | Yes | – |
+| ROG Gladius III Core | Yes | – |
+| ROG Gladius III Wireless | Yes | – |
+| ROG Gladius III Wireless AimPoint | Yes | – |
+| ROG Keris | Yes | – |
+| ROG Keris Wireless | Yes | – |
+| ROG Keris Wireless AimPoint | Yes | – |
+| ROG Pugio | Yes | – |
+| ROG Pugio II | Yes | – |
+| ROG Spatha | Yes | – |
+| ROG Spatha X | Yes | – |
+| ROG Strix Impact | Yes | – |
+| ROG Strix Impact II | Yes | – |
+| ROG Strix Impact II Electro Punk | Yes | – |
+| ROG Strix Impact II Moonlight White | Yes | – |
+| ROG Strix Impact II Wireless | Yes | – |
+| ROG Strix Impact III | Yes | – |
+| TUF Gaming M3 | Yes | – |
+| TUF Gaming M3 Gen II | Yes | – |
+| TUF Gaming M5 | Yes | – |
 
 ## Corsair
 
@@ -16,18 +49,32 @@ With their own page of settings: **Glorious Model D Wireless** (lights, battery,
 | --- | --- | --- |
 | DARK CORE RGB PRO SE | Yes | – |
 | DARK CORE RGB SE | Yes | – |
+| GLAIVE RGB | Yes | – |
+| GLAIVE RGB PRO | Yes | – |
+| HARPOON RGB | Yes | – |
+| HARPOON RGB PRO | Yes | – |
 | HARPOON RGB WIRELESS | Yes | – |
+| IRONCLAW RGB | Yes | – |
 | IRONCLAW RGB WIRELESS | Yes | – |
 | IRONCLAW RGB WIRELESS SE | Yes | – |
 | KATAR PRO | Yes | – |
 | KATAR PRO V2 | Yes | – |
 | KATAR PRO XT | Yes | – |
 | M55 RGB PRO | Yes | – |
+| M65 PRO RGB | Yes | – |
+| M65 RGB | Yes | – |
+| M65 RGB ELITE | Yes | – |
 | M65 RGB ULTRA | Yes | – |
 | M65 RGB ULTRA WIRELESS | Yes | – |
 | M75 | Yes | – |
 | M75 WIRELESS | Yes | – |
+| NIGHTSWORD RGB | Yes | – |
+| SABRE RGB (2014) | Yes | – |
+| SABRE RGB Optical | Yes | – |
 | SCIMITAR ELITE RGB | Yes | – |
+| SCIMITAR PRO RGB | Yes | – |
+| SCIMITAR RGB | Yes | – |
+| SCIMITAR RGB ELITE | Yes | – |
 
 ## Glorious
 
@@ -183,6 +230,7 @@ Logitech devices tell the app what they are and what they can do, so models that
 | Rival 300 | Yes | – |
 | Rival 310 | Yes | – |
 | Rival 600 | Yes | – |
+| Rival 650 Wireless | Yes | – |
 | Rival 700 | Yes | – |
 | Rival 710 | Yes | – |
 | Sensei 310 | Yes | – |

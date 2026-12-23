@@ -1,12 +1,9 @@
-.titlebar {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  height: 32px;
-  background: var(--bg);
-}
 .windowButtons {
+  position: absolute;
+  inset: 0 0 auto auto;
+  z-index: 11;
   display: flex;
+  height: var(--header);
 }
 .windowButtons button {
   display: grid;

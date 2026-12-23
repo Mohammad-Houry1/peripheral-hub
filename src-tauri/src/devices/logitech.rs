@@ -50,6 +50,8 @@ pub struct Logitech<W = Usb> {
     patience: u64,
     pub name: String,
     pub kind: Kind,
+    /// Tells two of the same model apart.
+    pub unit: String,
 }
 /// The lights a device has, and how it takes their colors.
 pub enum Glow {
@@ -92,6 +94,7 @@ impl<W: Wire> Logitech<W> {
             patience: 150,
             name: String::new(),
             kind: Kind::Other,
+            unit: String::new(),
         };
         while d.wire.receive(0).is_some() {}
         if d.call(0, 1, &[0, 0, 0x5a]).is_none_or(|r| r[2] != 0x5a) {
@@ -298,6 +301,7 @@ pub fn logitech_count(api: &HidApi) -> usize {
 /// Every Logitech device that answers. The office receivers' devices have batteries but no lights.
 pub fn logitech(api: &HidApi, office: bool) -> Vec<Logitech> {
     let mut found = vec![];
+    let plug = |d: &DeviceInfo| unit(&d.path().to_string_lossy());
     for d in api.device_list().filter(|d| collection(d)) {
         let numbers = match d.product_id() {
             p if LIGHTSPEED.contains(&p) => 1..=2,
@@ -307,23 +311,15 @@ pub fn logitech(api: &HidApi, office: bool) -> Vec<Logitech> {
         };
         for index in numbers {
             let wide = api.device_list().find(|w| {
-                (
-                    w.vendor_id(),
-                    w.product_id(),
-                    w.interface_number(),
-                    w.usage_page(),
-                ) == (
-                    d.vendor_id(),
-                    d.product_id(),
-                    d.interface_number(),
-                    d.usage_page(),
-                ) && w.usage() & 0xff == 4
+                (w.vendor_id(), w.usage_page(), plug(w)) == (d.vendor_id(), d.usage_page(), plug(d))
+                    && w.usage() & 0xff == 4
             });
             let Ok(dev) = d.open_device(api) else {
                 continue;
             };
             let wide = wide.and_then(|w| w.open_device(api).ok());
-            if let Ok(device) = Logitech::meet(Usb { dev, wide }, index) {
+            if let Ok(mut device) = Logitech::meet(Usb { dev, wide }, index) {
+                device.unit = format!("{} {index}", plug(d));
                 if !device.name.is_empty() {
                     found.push(device);
                 }

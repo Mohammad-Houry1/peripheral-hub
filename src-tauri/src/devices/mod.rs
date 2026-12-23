@@ -3,14 +3,14 @@ mod battery;
 mod board;
 mod effects;
 mod headset;
-mod hid;
+pub mod hid;
 mod history;
 mod keyboard;
 mod lights;
 mod logitech;
 mod mouse;
 use crate::{
-    gpu::Light,
+    gpu::{main_card, Effect, Light, Look},
     hardware::{self, Device, HEADSETS, KEYBOARDS, MICE},
     model::*,
     peripherals::{key_x, spread, Corsair, Lamp, Level, Packet, Question, Start, ANY},
@@ -89,8 +89,8 @@ fn reply(
 struct LightStatus {
     /// None while the app isn't controlling the keyboard.
     keyboard: Option<&'static str>,
-    board: &'static str,
-    gpu: &'static str,
+    board: String,
+    gpu: String,
     /// The motherboard's lights, once it has said what it has.
     zones: Vec<String>,
     /// The graphics card, if it's a listed one.
@@ -100,11 +100,21 @@ impl Default for LightStatus {
     fn default() -> Self {
         Self {
             keyboard: None,
-            board: "Starting",
-            gpu: "Starting",
+            board: "Starting".into(),
+            gpu: "Starting".into(),
             zones: vec![],
             card: None,
         }
+    }
+}
+/// How a motherboard's or graphics card's light is doing. `paused` and `open_app` are programs.
+fn light_status(on: bool, open: bool, paused: Option<&str>, open_app: Option<&str>) -> String {
+    match (paused, open_app) {
+        _ if !on => "Off".into(),
+        (Some(app), _) => format!("Paused: {app} is running"),
+        _ if !open => "Not answering, retrying at the next scan".into(),
+        (_, Some(app)) => format!("On. {app} is running: don't use its RGB page"),
+        _ => "On".into(),
     }
 }
 /// Runs all device work until Exit. The keyboard and PC lights, other devices' lights and batteries
@@ -141,12 +151,12 @@ fn lighting(
     let mut api: Option<HidApi> = None;
     let mut kb: Option<Kb> = None;
     let mut board: Option<Board> = None;
-    let mut gpu: Option<Light> = None;
+    let mut gpus: Vec<Light> = vec![];
     let mut next_scan = Instant::now();
     let mut next_proc = Instant::now();
     let mut ngenuity = false;
-    let mut rgb_app = false;
-    let mut gcc = false;
+    let mut rgb_app = None;
+    let mut processes = vec![];
     let mut pressed = [f64::NEG_INFINITY; 94];
     let mut last_frame: Option<([[u8; 3]; 94], Instant)> = None;
     let mut shown = LightStatus::default();
@@ -157,7 +167,7 @@ fn lighting(
             _ if board.is_some() && c.zones.iter().any(|z| zone_moves(&c, z)) => {
                 Duration::from_millis(50)
             }
-            _ if gpu.is_some() && zone_moves(&c, &c.gpu) => Duration::from_millis(50),
+            _ if !gpus.is_empty() && zone_moves(&c, &c.gpu) => Duration::from_millis(50),
             Some(_) if animated(&c.kb_effect) && !c.lights_off => Duration::from_millis(50),
             Some(_) => Duration::from_millis(KEEPALIVE_MS),
             None => Duration::from_millis(750),
@@ -190,22 +200,14 @@ fn lighting(
         // Dark keys need the app too: without it the keyboard shows its saved profile.
         let keyboard_on = c.keyboard_rgb || c.lights_off;
         if t >= next_proc && (keyboard_on || c.board_rgb || c.gpu_rgb) {
-            let processes = process_names();
+            processes = process_names();
             ngenuity = processes
                 .iter()
                 .any(|s| s.contains("ngenuity") || s.contains("openrgb"));
             rgb_app = processes
                 .iter()
-                .any(|s| s.contains("openrgb") || s == "signalrgb.exe");
-            gcc = processes.iter().any(|s| {
-                [
-                    "gcc.exe",
-                    "armourycrate.exe",
-                    "msi center.exe",
-                    "msi.centralserver.exe",
-                ]
-                .contains(&s.as_str())
-            });
+                .any(|s| s.contains("openrgb") || s == "signalrgb.exe")
+                .then_some("OpenRGB or SignalRGB");
             next_proc = t + Duration::from_secs(5);
         }
         if ngenuity || !keyboard_on {
@@ -213,24 +215,27 @@ fn lighting(
             shown.keyboard = None;
         }
         // The last colors stay on until something else sets them or the PC restarts.
-        if rgb_app || !c.board_rgb {
+        if rgb_app.is_some() || !c.board_rgb {
             board = None;
         }
-        if rgb_app || !c.gpu_rgb {
-            gpu = None;
+        // Asking the driver could keep a laptop's graphics card awake, so not on every scan.
+        if t >= next_scan && std::mem::take(&mut find_card) && shown.card.is_none() {
+            shown.card = Light::detect();
+        }
+        let card_app = rgb_app.or_else(|| maker_app(&shown.card?.brand, &processes));
+        if card_app.is_some() || !c.gpu_rgb {
+            gpus.clear();
         }
         if t >= next_scan {
-            // Asking the driver could keep a laptop's graphics card awake, so not on every scan.
-            if find_card && shown.card.is_none() {
-                shown.card = Light::detect();
-            }
-            find_card = false;
-            if c.gpu_rgb && !rgb_app && gpu.is_none() {
-                gpu = Light::open();
+            // ponytail: one of two cards that stops answering waits for the other or a restart
+            if c.gpu_rgb && card_app.is_none() && gpus.is_empty() {
+                gpus = Light::open();
+                // Cards can share their IDs, and only one of the names has the chip that answered.
+                shown.card = main_card(gpus.iter().map(|g| g.card)).or(shown.card);
             }
             // Listing devices is slow enough to show in an animation, so only do it when needed.
             let find_kb = keyboard_on && !ngenuity && kb.is_none();
-            let find_board = c.board_rgb && !rgb_app && board.is_none();
+            let find_board = c.board_rgb && rgb_app.is_none() && board.is_none();
             if find_kb || find_board {
                 if let Some(a) = refreshed(&mut api) {
                     if find_kb {
@@ -275,20 +280,16 @@ fn lighting(
                 board = None;
             }
         }
-        if let Some(g) = gpu.as_mut() {
-            if !g.show(zone_color(&c, &c.gpu, started.elapsed().as_secs_f64())) {
-                gpu = None;
-            }
+        if !gpus.is_empty() {
+            let color = zone_color(&c, &c.gpu, started.elapsed().as_secs_f64());
+            let look = zone_play(&c, &c.gpu);
+            gpus.retain_mut(|g| g.show(color, look));
         }
-        let light = |on: bool, open: bool| match (on, open) {
-            (false, _) => "Off",
-            _ if rgb_app => "Paused: OpenRGB or SignalRGB is running",
-            (_, false) => "Not answering, retrying at the next scan",
-            _ if gcc => "On. Your motherboard's own app is open: don't use its RGB page",
-            _ => "On",
-        };
-        shown.board = light(c.board_rgb, board.is_some());
-        shown.gpu = light(c.gpu_rgb, gpu.is_some());
+        let center = |brand: Option<&String>| control_center(brand?, &processes);
+        let maker = hardware::boards().first().map(|b| &b.brand);
+        shown.board = light_status(c.board_rgb, board.is_some(), rgb_app, center(maker));
+        let maker = shown.card.map(|c| &c.brand);
+        shown.gpu = light_status(c.gpu_rgb, !gpus.is_empty(), card_app, center(maker));
         *status.lock().unwrap_or_else(|e| e.into_inner()) = shown.clone();
         // Passed on last, so the snapshot it causes already has the new light status.
         if let Some(command) = forward {
@@ -413,13 +414,6 @@ fn monitor(
             if let Some(a) = api.as_mut() {
                 if a.refresh_devices().is_ok() {
                     snapshot.message = "Hardware scan completed".into();
-                    let inventory: Vec<_> = a.device_list().filter(|d| listed(d)).map(|d| {
-                        let c=caps(d); serde_json::json!({"vid":format!("{:04X}",d.vendor_id()),"pid":format!("{:04X}",d.product_id()),"interface":d.interface_number(),"usage_page":format!("{:04X}",d.usage_page()),"usage":d.usage(),"input_report_length":c.map(|x|x.InputReportByteLength),"output_report_length":c.map(|x|x.OutputReportByteLength),"feature_report_length":c.map(|x|x.FeatureReportByteLength)})
-                    }).collect();
-                    if let Ok(json) = serde_json::to_vec_pretty(&inventory) {
-                        let _ = fs::write(root.join("hardware-inventory.json"), json);
-                    }
-
                     snapshot.mouse = mouse_read(a, core);
                     let awake = snapshot.mouse.percent.is_some();
                     if let Some(result) = sync.retry(&c, awake, |actions| mouse_write(a, actions)) {
@@ -516,7 +510,7 @@ fn monitor(
             snapshot.board = status(
                 board_here,
                 if board_here {
-                    light.board
+                    &light.board
                 } else {
                     "Not detected"
                 },
@@ -524,7 +518,7 @@ fn monitor(
             snapshot.gpu = status(
                 light.card.is_some(),
                 if light.card.is_some() {
-                    light.gpu
+                    &light.gpu
                 } else {
                     "Not detected"
                 },
@@ -546,6 +540,7 @@ fn monitor(
             snapshot.gpu.model = light.card.map(|c| Model {
                 brand: c.brand.clone(),
                 name: c.name.clone(),
+                effects: c.chip.effects(),
                 ..Default::default()
             });
             let title = |m: &Model| format!("{} {}", m.brand, m.name);
@@ -740,6 +735,24 @@ mod lighting_tests {
         assert!(b.show(colors));
     }
     #[test]
+    fn what_a_light_says() {
+        let (pause, gcc) = (Some("Zotac FireStorm"), Some("Gigabyte Control Center"));
+        assert_eq!(light_status(false, false, pause, gcc), "Off");
+        assert_eq!(
+            light_status(true, true, pause, None),
+            "Paused: Zotac FireStorm is running"
+        );
+        assert_eq!(
+            light_status(true, false, None, gcc),
+            "Not answering, retrying at the next scan"
+        );
+        assert_eq!(
+            light_status(true, true, None, gcc),
+            "On. Gigabyte Control Center is running: don't use its RGB page"
+        );
+        assert_eq!(light_status(true, true, None, None), "On");
+    }
+    #[test]
     fn motherboard_zones() {
         let mut c = Config {
             color: "FF0000".into(),
@@ -753,6 +766,30 @@ mod lighting_tests {
         assert_eq!(zone_colors(&c, 0.0), [[255, 0, 0]; ZONES]);
         assert!(!zone_moves(&c, &c.gpu));
         assert_eq!(zone_color(&c, &c.gpu, 0.0), [255, 0, 0]);
+        // A card that plays its light by itself gets the same look, without what doesn't show.
+        let play = |effect: &str, brightness| {
+            let gpu = Zone {
+                sync: false,
+                effect: effect.into(),
+                color: "FF0000".into(),
+                brightness,
+                speed: 40,
+            };
+            zone_play(&c, &gpu)
+        };
+        let look = |effect, color, brightness, speed| Look {
+            effect,
+            color,
+            brightness,
+            speed,
+        };
+        assert_eq!(play("static", 50), look(Effect::Solid, [127, 0, 0], 0, 0));
+        assert_eq!(
+            play("breathing", 100),
+            look(Effect::Breathing, [255, 0, 0], 0, 40)
+        );
+        assert_eq!(play("sun", 50), look(Effect::Cycle, [0; 3], 50, 40));
+        assert_eq!(play("off", 50), look(Effect::Solid, [0; 3], 0, 0));
         // A zone with its own look ignores the keyboard's, LEDs-off included.
         c.zones[2] = Zone {
             sync: false,
@@ -805,6 +842,9 @@ mod lighting_tests {
         assert_ne!(saved_frames(&c).unwrap()[0], [[0; 3]; 94]);
         assert_eq!(zone_colors(&c, 1.0), [[0; 3]; ZONES]);
         assert_eq!(zone_color(&c, &c.gpu, 1.0), [0; 3]);
+        c.gpu.effect = "spectrum".into();
+        let play = zone_play(&c, &c.gpu);
+        assert_eq!((play.effect, play.color), (Effect::Solid, [0; 3]));
         assert_eq!(led_colors(&c, &own, 1.0, &[0.0, 0.5, 1.0]), [[0; 3]; 3]);
         assert!(!zone_moves(&c, &c.zones[0]));
         let dark = |c: &Config| {

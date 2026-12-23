@@ -4,7 +4,7 @@
 
 [← All supported hardware](README.md)
 
-[Corsair](#corsair) (5) · [HyperX](#hyperx) (4) · [Logitech](#logitech) (8) · [Razer](#razer) (2) · [SteelSeries](#steelseries) (13)
+[Corsair](#corsair) (5) · [HyperX](#hyperx) (4) · [Logitech](#logitech) (8) · [Razer](#razer) (15) · [SteelSeries](#steelseries) (15)
 
 ✅ means someone has tried it on the real thing. The others use commands known from public research on that exact model, but nobody has confirmed them with this app yet. If you have one, please [say how it went](https://github.com/Mohammad-Houry1/peripheral-hub/issues).
 
@@ -49,13 +49,27 @@ Logitech devices tell the app what they are and what they can do, so models that
 | Model | Lights | Battery |
 | --- | --- | --- |
 | Barracuda X ✅ | – | Yes |
+| Kraken 7.1 Chroma | Yes | – |
+| Kraken 7.1 V2 | Yes | – |
+| Kraken Kitty Black Edition V2 | Yes | – |
 | Kraken Kitty Edition | Yes | – |
+| Kraken Kitty V2 Pro | Yes | – |
+| Kraken Kitty V3 Pro | Yes | – |
+| Kraken Kitty V3 Pro (wireless) | Yes | – |
+| Kraken Ultimate | Yes | – |
+| Kraken V3 | Yes | – |
+| Kraken V3 HyperSense | Yes | – |
+| Kraken V3 X | Yes | – |
+| Kraken V4 | Yes | – |
+| Kraken V4 (wireless) | Yes | – |
+| Tiamat 7.1 V2 | Yes | – |
 
 ## SteelSeries
 
 | Model | Lights | Battery |
 | --- | --- | --- |
 | Arctis 1 Wireless | – | Yes |
+| Arctis 5 | Yes | – |
 | Arctis 7 | – | Yes |
 | Arctis 7+ | – | Yes |
 | Arctis 7P | – | Yes |
@@ -68,3 +82,4 @@ Logitech devices tell the app what they are and what they can do, so models that
 | Arctis Nova Pro Wireless | – | Yes |
 | Arctis Pro | – | Yes |
 | Arctis Pro Wireless | – | Yes |
+| Siberia 350 | Yes | – |

@@ -1,12 +1,6 @@
 //! Finding and opening USB devices.
 use super::*;
 
-/// Whether this is a supported device, for the hardware list on the Settings page.
-pub fn listed(d: &DeviceInfo) -> bool {
-    let lists = MICE.iter().chain(HEADSETS.iter()).chain(KEYBOARDS.iter());
-    lists.flat_map(|l| &l.usb).any(|id| id.is(d))
-        || [0x048d, 0x0db0, 0x1462, 0x26ce].contains(&d.vendor_id())
-}
 pub fn open_raw(d: &DeviceInfo, access: u32) -> Option<windows_sys::Win32::Foundation::HANDLE> {
     use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, Storage::FileSystem::*};
     let p: Vec<u16> = d
@@ -77,26 +71,87 @@ pub fn process_names() -> Vec<String> {
         v
     }
 }
-/// The program of a device's maker that would fight over it, if one is running.
+/// The program of a device's maker that would fight over it, if one is running. Those of graphics
+/// card makers keep sending colors too.
 pub fn maker_app(brand: &str, processes: &[String]) -> Option<&'static str> {
     let (names, app): (&[&str], _) = match brand {
         "Razer" => (&["razer", "synapse"], "Razer software"),
         "Logitech" => (&["lghub"], "Logitech G HUB"),
-        "Corsair" => (&["icue", "corsair"], "Corsair iCUE"),
+        "Corsair" => (&["icue"], "Corsair iCUE"),
         "SteelSeries" => (&["steelseries"], "SteelSeries GG"),
         "HyperX" => (&["ngenuity"], "HyperX NGENUITY"),
+        "Zotac" => (&["firestorm"], "Zotac FireStorm"),
+        // Not its server, which keeps running after Precision is closed.
+        "EVGA" => (&["precisionx_x", "evgaprecision"], "EVGA Precision X1"),
+        "Palit" => (&["thundermaster", "thpanel"], "Palit ThunderMaster"),
+        "Gainward" => (&["expertool"], "Gainward EXPERTool"),
+        "Colorful" => (&["igamecenter", "igame center"], "Colorful iGame Center"),
+        "PNY" => (&["velocityx"], "PNY VelocityX"),
+        "GALAX" | "KFA2" => (&["xtreme tuner", "xtremetuner"], "Xtreme Tuner"),
+        "Sapphire" => (&["trixx"], "Sapphire TriXX"),
+        "PowerColor" => (&["devilzone"], "PowerColor DevilZone"),
         _ => return None,
     };
     let runs = |p: &String| names.iter().any(|n| p.contains(n));
     processes.iter().any(runs).then_some(app)
 }
+/// The one that would fight over a motherboard's or graphics card's light, but only while its own
+/// lighting page is used. It often runs all the time, so it's no reason to stop.
+pub fn control_center(brand: &str, processes: &[String]) -> Option<&'static str> {
+    let (names, app): (&[&str], _) = match brand {
+        "Gigabyte" => (&["gcc.exe"], "Gigabyte Control Center"),
+        "ASUS" => (&["armourycrate.exe"], "Armoury Crate"),
+        "MSI" => (&["msi center.exe", "msi.centralserver.exe"], "MSI Center"),
+        _ => return None,
+    };
+    let runs = |p: &String| names.contains(&p.as_str());
+    processes.iter().any(runs).then_some(app)
+}
+/// Which plug a HID path is of: the same for all parts of one interface, different for two of the
+/// same device.
+pub fn unit(path: &str) -> String {
+    // \\?\hid#vid_1b1c&pid_1b2e&mi_01&col02#8&2f3a1c0b&0&0001#{...}: the last number is the part's.
+    let plug = path.split('#').nth(2).unwrap_or(path);
+    plug.rsplit_once('&').map_or(plug, |(unit, _)| unit).into()
+}
+/// Opens each one of the same device, one part per unit. Of each product (a cable and a receiver are
+/// two) it's the first kind of part that opens, or the kind of those in `have`, which are open already.
+fn each_unit<K: PartialEq, T>(
+    list: &[((u16, K), String)],
+    have: &[String],
+    open: impl Fn(usize) -> Option<T>,
+) -> Vec<(String, T)> {
+    let mut kinds: Vec<&(u16, K)> = vec![];
+    for (kind, unit) in list {
+        if have.contains(unit) && !kinds.iter().any(|k| k.0 == kind.0) {
+            kinds.push(kind);
+        }
+    }
+    let mut found: Vec<(String, T)> = vec![];
+    for (i, (kind, unit)) in list.iter().enumerate() {
+        let known = have.contains(unit) || found.iter().any(|(u, _)| u == unit);
+        let chosen = kinds.iter().find(|k| k.0 == kind.0);
+        if known || chosen.is_some_and(|k| *k != kind) {
+            continue;
+        }
+        if let Some(opened) = open(i) {
+            if chosen.is_none() {
+                kinds.push(kind);
+            }
+            found.push((unit.clone(), opened));
+        }
+    }
+    found
+}
 /// Opens the part of a device that takes its commands: one of these interfaces and usage pages, or
-/// for None the one with Razer's 90-byte feature reports.
-pub fn open_place(
+/// for None the one with Razer's 90-byte feature reports. Once for each such device that is plugged
+/// in, with its `unit`, except those in `have`.
+pub fn open_units(
     api: &HidApi,
     ids: &[hardware::Id],
     places: Option<&[(i32, u16)]>,
-) -> Option<HidDevice> {
+    have: &[String],
+) -> Vec<(String, HidDevice)> {
     let fits = |d: &DeviceInfo| {
         let Some(c) = caps(d) else { return false };
         let Some(places) = places else {
@@ -112,10 +167,24 @@ pub fn open_place(
                     }
             })
     };
-    let mut list = api
+    let list: Vec<_> = api
         .device_list()
-        .filter(|d| ids.iter().any(|id| id.is(d)) && fits(d));
-    list.find_map(|d| d.open_device(api).ok())
+        .filter(|d| ids.iter().any(|id| id.is(d)) && fits(d))
+        .collect();
+    let kind = |d: &DeviceInfo| (d.product_id(), (d.interface_number(), d.usage_page()));
+    let units: Vec<_> = list
+        .iter()
+        .map(|d| (kind(d), unit(&d.path().to_string_lossy())))
+        .collect();
+    each_unit(&units, have, |i| list[i].open_device(api).ok())
+}
+/// The same for a single one of them.
+pub fn open_place(
+    api: &HidApi,
+    ids: &[hardware::Id],
+    places: Option<&[(i32, u16)]>,
+) -> Option<HidDevice> {
+    Some(open_units(api, ids, places, &[]).into_iter().next()?.1)
 }
 /// The HID device list, up to date.
 pub fn refreshed(api: &mut Option<HidApi>) -> Option<&HidApi> {
@@ -124,4 +193,69 @@ pub fn refreshed(api: &mut Option<HidApi>) -> Option<&HidApi> {
         None => *api = Some(HidApi::new().ok()?),
     }
     api.as_ref()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn units_of_the_same_device() {
+        let path = |unit, part| {
+            format!(r"\\?\hid#vid_1b1c&pid_1b2e&mi_01&col0{part}#8&{unit}&0&000{part}#{{4d1e55b2}}")
+        };
+        assert_eq!(unit(&path("2f3a", 1)), unit(&path("2f3a", 2)));
+        assert_ne!(unit(&path("2f3a", 1)), unit(&path("99bc", 1)));
+        // Two mice, the first of which has a part that doesn't open, and a part of another kind.
+        let part = |place, unit: &str| ((0, place), unit.to_string());
+        let list = [
+            part(1, "a"),
+            part(1, "a"),
+            part(2, "a"),
+            part(1, "b"),
+            part(1, "b"),
+        ];
+        let open = |i| (i != 0).then_some(i);
+        let names = |have: &[&str]| {
+            let have: Vec<_> = have.iter().map(|h| h.to_string()).collect();
+            each_unit(&list, &have, open)
+        };
+        assert_eq!(names(&[]), [("a".into(), 1), ("b".into(), 3)]);
+        assert_eq!(names(&["b"]), [("a".into(), 1)]);
+        assert!(names(&["a", "b"]).is_empty());
+        // A cable plugged in next to the receiver is another product, and has to be lit too.
+        let part = |product, place, unit: &str| ((product, place), unit.to_string());
+        let list = [
+            part(1, 0, "cable"),
+            part(1, 1, "cable"),
+            part(2, 0, "receiver"),
+        ];
+        let names = |have: &[String]| each_unit(&list, have, Some);
+        assert_eq!(names(&[]), [("cable".into(), 0), ("receiver".into(), 2)]);
+        assert_eq!(names(&["receiver".into()]), [("cable".into(), 0)]);
+    }
+    #[test]
+    fn apps_of_card_and_board_makers() {
+        let runs = |p: &str| vec!["explorer.exe".to_string(), p.to_string()];
+        assert_eq!(
+            maker_app("Zotac", &runs("firestorm.exe")),
+            Some("Zotac FireStorm")
+        );
+        assert_eq!(maker_app("Gigabyte", &runs("firestorm.exe")), None);
+        // Its helper keeps running after Precision is closed.
+        assert_eq!(maker_app("EVGA", &runs("precisionxserver.exe")), None);
+        assert_eq!(
+            maker_app("EVGA", &runs("precisionx_x64.exe")),
+            Some("EVGA Precision X1")
+        );
+        // Its service runs without iCUE too.
+        let service = runs("corsairdevicecontrolservice.exe");
+        assert_eq!(maker_app("Corsair", &service), None);
+        let gcc = Some("Gigabyte Control Center");
+        assert_eq!(control_center("Gigabyte", &runs("gcc.exe")), gcc);
+        assert_eq!(control_center("Gigabyte", &runs("armourycrate.exe")), None);
+        assert_eq!(
+            control_center("ASUS", &runs("armourycrate.exe")),
+            Some("Armoury Crate")
+        );
+    }
 }

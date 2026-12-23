@@ -144,6 +144,17 @@ export const zoneEffects = [
     label: effectName(value),
   })),
 ];
+// What such a light plays for an effect it doesn't offer; the same as zone_effect in effects.rs.
+const closest = {
+  wave: "spectrum",
+  confetti: "spectrum",
+  sun: "spectrum",
+  twilight: "spectrum",
+  swipe: "breathing",
+};
+export const playable = (effect, offered) =>
+  [effect, closest[effect]].find((e) => offered.some((o) => o.value === e)) ??
+  "static";
 export const zoneLabel = (z) =>
   zoneEffects.find((e) => e.value === z.effect).label;
 export const defaultZone = {
@@ -192,4 +203,6 @@ export const withLook = (config, name, part) => ({
 });
 // Those devices that the app lights now, by name.
 export const liveDevices = (snapshot) =>
-  (snapshot.devices ?? []).filter((d) => d.status === "On").map((d) => d.name);
+  (snapshot.devices ?? [])
+    .filter((d) => d.status.startsWith("On"))
+    .map((d) => d.name);

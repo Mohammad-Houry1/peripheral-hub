@@ -116,18 +116,34 @@ These are listed one by one, because the chip doesn't say which light is which. 
 ${all.map(([s, about]) => boardSection(s, about)).join("\n\n")}
 `;
 
-// GTX 1080 is of the 10 series, RTX 5090 of the 50 series.
-const series = (card) => {
-  const [, kind, n] = card.name.match(/\b(RTX|GTX) ?(\d+)\d{2}\b/) ?? [];
-  return kind ? `${kind} ${n} series` : "Others";
+// GTX 1080 is of the 10 series, RTX 5090 of the 50 series, RX 580 of the 500 and RX 9070 of the 9000.
+const series = ({ name }) => {
+  const [, kind, n] = name.match(/\b(RTX|GTX) (\d+)\d{2}\b/) ?? [];
+  if (kind) return `${kind} ${n} series`;
+  const [, amd] = name.match(/\bRX ?(\d+)/) ?? [];
+  return amd ? `RX ${amd[0].padEnd(amd.length, "0")} series` : "RX Vega";
 };
+// The brands whose cards keep every change; see `saves` in src-tauri/src/gpu/chips.rs.
+const keeps = /^(manli|red_devil|sapphire|zotac)/;
+const keepers = sorted(
+  group(
+    cards.filter((c) => keeps.test(c.chip)),
+    (c) => c.brand,
+  ),
+).map(([brand]) => brand);
 pages["graphics-cards"] = `# Supported graphics cards
 
 ${back}
 
-NVIDIA cards only, one color for the whole card. AMD cards aren't supported yet. Not every card of a series is here: the light sits at a different place on each model, so the app only touches exact matches.
+NVIDIA and AMD cards, with one color for the whole card. Not every card of a series is here: the light sits at a different place on each model, so the app only touches exact matches.
+
+${sorted(group(cards, (c) => c.brand))
+  .map(([brand, l]) => `[${brand}](#${anchor(brand)}) (${models(l).length})`)
+  .join(" · ")}
 
 ${untested}
+
+**${new Intl.ListFormat("en").format(keepers)}** cards keep every change in their own memory, or may do so. To spare it, the app only sends them a new look when you pick one, and the card plays it by itself: a steady color, color cycle or, except on Sapphire, breathing. They don't move in step with your keyboard.
 
 ${sorted(group(cards, (c) => c.brand))
   .map(
@@ -233,8 +249,8 @@ ${table(
 
 - Only the models marked ✅ have been tried on real hardware. The rest are new.
 - Lights are off by default: turn each kind on in the app under Lighting.
-- Close the maker's own app (iCUE, Synapse, G HUB, SteelSeries GG, NGENUITY, Armoury Crate, MSI Center…). Two programs sending colors to one device fight each other, so Peripheral Hub pauses that brand's keyboards, mice and headsets while its app runs.
-- Colors are only shown, not saved on the device. Its own lighting comes back when the app closes, or after replugging.
+- Close the maker's own app (iCUE, Synapse, G HUB, SteelSeries GG, NGENUITY, Armoury Crate, MSI Center…). Two programs sending colors to one device fight each other, so Peripheral Hub pauses that brand's keyboards, mice and headsets while its app runs. Armoury Crate is the exception, because it runs all the time: just don't use its RGB page.
+- Colors are only shown, not saved on the device. Its own lighting comes back when the app closes, or after replugging. [Some graphics cards](graphics-cards.md) are the exception.
 - Not here? [Ask for it](https://github.com/Mohammad-Houry1/peripheral-hub/issues), or [add it yourself](../../HARDWARE.md#adding-a-device).
 `;
 

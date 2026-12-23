@@ -4,7 +4,7 @@
 
 [← All supported hardware](README.md)
 
-[Corsair](#corsair) (19) · [HyperX](#hyperx) (5) · [Logitech](#logitech) (10) · [Razer](#razer) (44) · [SteelSeries](#steelseries) (14)
+[ASUS](#asus) (25) · [Corsair](#corsair) (36) · [HyperX](#hyperx) (9) · [Logitech](#logitech) (10) · [Razer](#razer) (44) · [SteelSeries](#steelseries) (17)
 
 ✅ means someone has tried it on the real thing. The others use commands known from public research on that exact model, but nobody has confirmed them with this app yet. If you have one, please [say how it went](https://github.com/Mohammad-Houry1/peripheral-hub/issues).
 
@@ -12,39 +12,90 @@ Batteries of wireless keyboards aren't read yet.
 
 With their own page of settings: **HyperX Alloy Origins Core** (lights per key, saving to the keyboard).
 
+## ASUS
+
+| Model | Lights |
+| --- | --- |
+| ROG Azoth | Yes |
+| ROG Falchion | Yes |
+| ROG Strix Flare | Yes |
+| ROG Strix Flare CoD Black Ops 4 | Yes |
+| ROG Strix Flare II | Yes |
+| ROG Strix Flare II Animate | Yes |
+| ROG Strix Flare PNK LTD | Yes |
+| ROG Strix Scope | Yes |
+| ROG Strix Scope II | Yes |
+| ROG Strix Scope II 96 RX Wireless | Yes |
+| ROG Strix Scope II 96 Wireless | Yes |
+| ROG Strix Scope II RX | Yes |
+| ROG Strix Scope NX TKL Moonlight White | Yes |
+| ROG Strix Scope NX Wireless Deluxe | Yes |
+| ROG Strix Scope RX | Yes |
+| ROG Strix Scope RX EVA-02 | Yes |
+| ROG Strix Scope RX TKL Wireless Deluxe | Yes |
+| ROG Strix Scope TKL | Yes |
+| ROG Strix Scope TKL PNK LTD | Yes |
+| TUF Gaming K1 | Yes |
+| TUF Gaming K3 | Yes |
+| TUF Gaming K3 Gen II | Yes |
+| TUF Gaming K3 Gen II Hatsune Miku | Yes |
+| TUF Gaming K5 | Yes |
+| TUF Gaming K7 | Yes |
+
 ## Corsair
 
 | Model | Lights |
 | --- | --- |
+| K55 RGB | Yes |
 | K55 RGB PRO | Yes |
+| K55 RGB PRO XT | Yes |
 | K57 RGB Wireless | Yes |
 | K60 RGB PRO | Yes |
 | K60 RGB PRO Low Profile | Yes |
 | K60 RGB PRO SE | Yes |
 | K60 RGB PRO TKL | Yes |
+| K65 LUX RGB | Yes |
+| K65 RGB | Yes |
 | K65 RGB MINI | Yes |
+| K65 RGB RAPIDFIRE | Yes |
+| K68 RGB | Yes |
 | K70 CORE RGB | Yes |
 | K70 CORE RGB TKL | Yes |
+| K70 LUX RGB | Yes |
 | K70 PRO MINI WIRELESS | Yes |
 | K70 PRO OPX | Yes |
+| K70 RGB | Yes |
+| K70 RGB MK.2 | Yes |
+| K70 RGB MK.2 Low Profile | Yes |
+| K70 RGB MK.2 SE | Yes |
 | K70 RGB PRO | Yes |
+| K70 RGB PRO Optical-Mechanical | Yes |
 | K70 RGB PRO V2 | Yes |
+| K70 RGB RAPIDFIRE | Yes |
 | K70 RGB TKL | Yes |
 | K70 RGB TKL Champion Series | Yes |
+| K95 RGB | Yes |
+| K95 RGB PLATINUM | Yes |
 | K95 RGB PLATINUM XT | Yes |
 | K100 RGB (MX Speed) | Yes |
 | K100 RGB (OPX, revision 2) | Yes |
 | K100 RGB (OPX) | Yes |
+| STRAFE RGB | Yes |
+| STRAFE RGB MK.2 | Yes |
 
 ## HyperX
 
 | Model | Lights |
 | --- | --- |
 | Alloy Elite 2 | Yes |
+| Alloy Elite RGB | Yes |
+| Alloy FPS RGB | Yes |
 | Alloy Origins | Yes |
 | Alloy Origins 60 | Yes |
 | Alloy Origins 65 | Yes |
 | Alloy Origins Core ✅ | Yes |
+| Eve 1800 | Yes |
+| Origins 2 65 | Yes |
 
 ## Logitech
 
@@ -116,6 +167,7 @@ Logitech devices tell the app what they are and what they can do, so models that
 
 | Model | Lights |
 | --- | --- |
+| Apex | Yes |
 | Apex 3 | Yes |
 | Apex 3 TKL | Yes |
 | Apex 5 | Yes |
@@ -123,6 +175,8 @@ Logitech devices tell the app what they are and what they can do, so models that
 | Apex 7 TKL | Yes |
 | Apex 9 Mini | Yes |
 | Apex 9 TKL | Yes |
+| Apex 350 | Yes |
+| Apex M750 | Yes |
 | Apex Pro | Yes |
 | Apex Pro (2024) | Yes |
 | Apex Pro TKL | Yes |

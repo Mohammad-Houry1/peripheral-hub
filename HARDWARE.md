@@ -24,11 +24,11 @@ Every supported model is in a list in `support/`, which is built into the app. T
 | --- | --- | --- |
 | `mice.json`, `keyboards.json`, `headsets.json` | Its lights or battery work like those of a listed model | `usb`: its IDs, with cable and with receiver. `light` and `battery`: copied from the model it works like. `"full": true` only for a mouse, headset or keyboard that does everything the three original devices do |
 | `motherboards.json` | It has a Gigabyte RGB Fusion 2 or MSI Mystic Light USB chip | `name` exactly as Windows reports it, `socket`, `chip`, and each light's name with its number in the chip |
-| `graphics-cards.json` | It's an NVIDIA card with the same kind of light chip as a listed one | `pci` and `subsystem` IDs, `chip`, and the chip's I2C `address` in hex |
+| `graphics-cards.json` | It's a card with the same kind of light chip as a listed one | `pci` and `subsystem` IDs, `chip`, and the chip's I2C `address` in hex |
 
 ASUS and ASRock boards and Logitech devices need no line: they tell the app what they have.
 
-1. **Get the IDs on that PC**, in PowerShell:
+1. **Get the IDs on that PC**: Settings > Hardware report > Copy report. "Not in the list" marks what the app doesn't know. Without the app, in PowerShell:
 
    ```powershell
    Get-PnpDevice -PresentOnly | Where-Object InstanceId -match '^(USB|HID)\\VID' | Select-Object FriendlyName, InstanceId
@@ -48,7 +48,7 @@ A device that speaks another protocol needs code:
 | Lights and battery of a keyboard, mouse or headset | A new `Lamp` or `Battery` in `peripherals.rs`: only the packets, with a test. Finding the device, effects, pausing for the maker's app and the pages come with it |
 | Logitech | `devices/logitech.rs` |
 | Motherboard lights | Packets in `boards.rs`, sending in `devices/board.rs` |
-| Graphics card light | `gpu.rs` |
+| Graphics card light | `gpu/chips.rs`: what to send, how the chip says it's there and, if it keeps every change, an entry in `saves` |
 | Every setting of a mouse, headset or keyboard | `devices/mouse.rs`, `devices/headset.rs`, `devices/keyboard.rs` and `protocol.rs` |
 
 Never send a command that saves to a device's memory from the live lighting, and never use one whose meaning isn't known.
@@ -178,7 +178,12 @@ Added on 2026-12-23 from public research, and checked against that research by t
 
 - Protocol facts come from [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), [openrazer](https://github.com/openrazer/openrazer), [HeadsetControl](https://github.com/Sapd/HeadsetControl), [libratbag](https://github.com/libratbag/libratbag) and [Solaar](https://github.com/pwr-Solaar/Solaar). The code here is the app's own.
 - The app only opens a device whose USB ID is listed (or Logitech's HID++ interface), and only sends colors after its lights are turned on under Lighting.
-- Nothing is saved on the device: no save, profile or firmware command is ever sent.
-- A brand's keyboards, mice and headsets are left alone while its own app runs: Synapse, G HUB, iCUE, SteelSeries GG or NGENUITY. OpenRGB and SignalRGB pause all of them. Only the batteries of Logitech devices are still read then.
-- Not supported: AMD graphics cards, memory (RAM) lights and boards whose lights are only on the SMBus. The last two need a driver with full access to the PC.
+- No save, profile or firmware command is ever sent, so nothing is saved on the device, except on the graphics cards below.
+- A brand's keyboards, mice and headsets are left alone while its own app runs: Synapse, G HUB, iCUE, SteelSeries GG or NGENUITY. OpenRGB and SignalRGB pause all of them. A graphics card is left alone while its maker's app runs, like Zotac FireStorm or EVGA Precision X1. The program names of Palit's, Gainward's, Colorful's, GALAX's and Sapphire's apps are unconfirmed. Only the batteries of Logitech devices are still read then.
+- Armoury Crate runs all the time on many PCs, so ASUS keyboards and mice aren't left alone for it. The app only says not to use its RGB page.
+- Corsair keyboards and mice from before 2020 have to be put under the app's control to show its colors. Some keyboards then stop typing until each key is mapped again, so the app sends the whole map first (`Mapping` in `peripherals.rs`). A mouse's DPI and side buttons may not work until the app lets go; that's unconfirmed.
+- Left out on purpose: SteelSeries Arctis Nova 3 (showing a color also saves it), Razer Kraken Kitty Black Edition (shares its USB ID with a dock), the ASUS mouse with ID 0B05:189E (two models share it), ASUS Claymore (its number pad moves), Corsair K95 RGB PLATINUM SE (might stop typing) and Corsair keyboards with only red lights.
+- Graphics cards are found by their exact PCI and subsystem IDs, and their chip has to answer before anything is sent (PNY's can't be asked). NVIDIA cards are reached through `nvapi64.dll` and AMD cards through `atiadlxx.dll`, which come with their drivers.
+- Zotac, Manli, PowerColor and Sapphire cards keep every change in their own memory, or aren't known not to, and that memory wears out. So the app sends them a look only when it changed and stayed the same for 1.5 seconds, plus once when it starts or the PC wakes up. The card plays the effect by itself.
+- Not supported: memory (RAM) lights and boards whose lights are only on the SMBus. Those need a driver with full access to the PC. Intel cards aren't either.
 - The app no longer connects to OpenRGB.

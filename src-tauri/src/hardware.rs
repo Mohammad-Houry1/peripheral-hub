@@ -61,7 +61,7 @@ impl Device {
             hours: self.hours,
             full: self.full,
             battery: self.battery.is_some(),
-            zones: vec![],
+            ..Default::default()
         }
     }
 }
@@ -99,17 +99,48 @@ pub struct Board {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CardChip {
-    /// Gigabyte RGB Fusion 2, one byte at a time.
+    /// Gigabyte RGB Fusion, one byte at a time, and the same with longer commands.
     Fusion2,
-    /// The same with a zone in each command.
+    Fusion2Long,
+    /// Fusion 2, with a zone in each command.
     Fusion2Zones,
     /// Gigabyte's RTX 50 cards.
     Blackwell,
     /// MSI up to the RTX 30 cards, and since.
     Msi,
     Msi2,
-    /// ASUS Aura.
+    /// ASUS Aura up to the RTX 20 and RX 5000 cards, and since.
     Aura,
+    Ene,
+    Asrock,
+    Colorful,
+    /// The same with a color for each LED.
+    Colorful2,
+    ColorfulTuring,
+    /// EVGA's GTX 10, 1080 Ti, RTX 20 and RTX 30 cards.
+    Evga1,
+    EvgaGp102,
+    Evga2,
+    Evga3,
+    Galax1,
+    Galax2,
+    Manli,
+    /// Palit and Gainward up to the GTX 10 cards, and since. Some PNY cards have the second.
+    Palit1,
+    Palit2,
+    Pny,
+    /// `zones` is how many LEDs its arrow has.
+    PnyEpicX,
+    /// PowerColor Red Devil up to the RX 6000 cards, and since.
+    RedDevil1,
+    RedDevil2,
+    /// Sapphire Nitro Glow up to the RX 500 cards, and since.
+    Sapphire1,
+    Sapphire3,
+    ZotacTuring,
+    /// Zotac's RTX 30 and 40, and RTX 50 cards.
+    Zotac2,
+    ZotacBlackwell,
 }
 #[derive(Debug, Deserialize)]
 pub struct Card {
@@ -152,6 +183,15 @@ pub fn plugged_all(list: &'static [Device], full: bool, api: &HidApi) -> Vec<&'s
 pub fn plugged(list: &'static [Device], full: bool, api: &HidApi) -> Option<&'static Device> {
     plugged_all(list, full, api).first().copied()
 }
+/// Every brand in the lists.
+pub fn brands() -> Vec<&'static str> {
+    let devices = MICE.iter().chain(HEADSETS.iter()).chain(KEYBOARDS.iter());
+    let mut list: Vec<&str> = devices.map(|d| &d.brand[..]).collect();
+    list.extend(CARDS.iter().map(|c| &c.brand[..]));
+    list.sort();
+    list.dedup();
+    list
+}
 /// This PC's motherboard, if the app can light it. Several entries if it came with different chips.
 pub fn boards() -> &'static [Board] {
     static HERE: LazyLock<Vec<Board>> = LazyLock::new(|| {
@@ -178,7 +218,10 @@ fn boards_named(maker: &str, name: &str) -> Vec<Board> {
     BOARDS.iter().filter(|b| b.name == name).cloned().collect()
 }
 /// What Windows knows about the motherboard.
-fn bios(value: &str) -> Option<String> {
+pub fn bios(value: &str) -> Option<String> {
+    registry("HARDWARE\\DESCRIPTION\\System\\BIOS", value)
+}
+pub fn registry(key: &str, value: &str) -> Option<String> {
     use windows_sys::Win32::System::Registry::*;
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let mut text = [0u16; 128];
@@ -186,7 +229,7 @@ fn bios(value: &str) -> Option<String> {
     let result = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
-            wide("HARDWARE\\DESCRIPTION\\System\\BIOS").as_ptr(),
+            wide(key).as_ptr(),
             wide(value).as_ptr(),
             RRF_RT_REG_SZ,
             std::ptr::null_mut(),
@@ -228,8 +271,17 @@ mod tests {
             };
             assert!(b.zones.iter().all(|z| valid(z.1)), "{}", b.name);
         }
-        for c in CARDS.iter() {
-            assert_eq!(c.zones > 0, c.chip == CardChip::Blackwell, "{}", c.name);
+        for (i, c) in CARDS.iter().enumerate() {
+            let zoned = matches!(
+                c.chip,
+                CardChip::Blackwell | CardChip::PnyEpicX | CardChip::ZotacBlackwell
+            );
+            assert_eq!(c.zones > 0, zoned, "{}", c.name);
+            assert!((8..0x78).contains(&c.address), "{}", c.name);
+            let same = |o: &Card| {
+                (o.pci, o.subsystem, o.address, o.chip) == (c.pci, c.subsystem, c.address, c.chip)
+            };
+            assert!(!CARDS[..i].iter().any(same), "{} is listed twice", c.name);
         }
         assert!(Id::try_from("258A".to_string()).is_err());
         let mut seen = vec![];

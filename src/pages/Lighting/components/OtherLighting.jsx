@@ -18,7 +18,7 @@ export default function OtherLighting({ config, save, snapshot, call }) {
       <Panel>
         <SectionTitle
           title="Other keyboards, mice and headsets"
-          description="Lights of Corsair, HyperX, Logitech, Razer and SteelSeries devices. Nothing is saved on them."
+          description="Lights of ASUS, Corsair, HyperX, Logitech, Razer and SteelSeries devices. Nothing is saved on them."
           action={
             <Button
               variant="default"

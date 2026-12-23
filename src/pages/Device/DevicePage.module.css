@@ -6,8 +6,7 @@
 }
 .device {
   position: sticky;
-  /* Under the top bar. */
-  top: 88px;
+  top: 0;
   display: flex;
   flex-direction: column;
   gap: 24px;

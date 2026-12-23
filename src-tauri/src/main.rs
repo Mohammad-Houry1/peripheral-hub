@@ -7,6 +7,8 @@ mod hardware;
 mod model;
 mod peripherals;
 mod protocol;
+#[cfg(windows)]
+mod report;
 mod shortcuts;
 #[cfg(windows)]
 mod studio;

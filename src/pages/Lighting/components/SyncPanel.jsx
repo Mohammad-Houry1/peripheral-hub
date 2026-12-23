@@ -121,7 +121,11 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
           <SwitchRow
             name="Graphics card"
             aria-label="Sync Graphics card"
-            text="One color at a time."
+            text={
+              parts.gpu.effects?.length
+                ? "Plays its closest effect by itself. Every change is saved to the card's memory."
+                : "One color at a time."
+            }
             checked={gpu_rgb && gpu.sync}
             onChange={(sync) =>
               save(

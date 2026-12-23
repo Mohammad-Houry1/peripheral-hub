@@ -31,6 +31,27 @@ pub enum Lamp {
         register: u8,
         kind: Corsair,
     },
+    /// Corsair keyboards from before 2020. `more` LEDs: macro keys and a light bar.
+    CorsairKeys {
+        more: bool,
+        keys: Mapping,
+    },
+    /// The K55, in three parts.
+    CorsairZones {
+        keys: Mapping,
+    },
+    CorsairMouse,
+    AsusKeys(AsusKeys),
+    AsusBar,
+    /// The logo, then the wheel, then the glow under the mouse.
+    AsusMouse {
+        zones: u8,
+        /// Full brightness.
+        bright: u8,
+        interface: u8,
+    },
+    AsusMouseLeds(u8),
+    AsusSpatha,
     /// SteelSeries Apex with a light under each key.
     Apex {
         direct: u8,
@@ -55,20 +76,46 @@ pub enum Lamp {
     Rival300,
     #[serde(rename = "rival600")]
     Rival600,
+    #[serde(rename = "rival650")]
+    Rival650,
     #[serde(rename = "rival700")]
     Rival700,
     Sensei,
+    #[serde(rename = "apex_m750")]
+    ApexM750,
+    /// The Apex and Apex 350, in five parts.
+    ApexOld,
+    #[serde(rename = "arctis5")]
+    Arctis5,
+    Siberia,
     /// HyperX.
     Origins,
     #[serde(rename = "elite2")]
     Elite2,
     #[serde(rename = "origins60")]
     Origins60,
+    #[serde(rename = "origins2")]
+    Origins2,
+    AlloyFps,
+    AlloyElite,
+    Eve,
     Haste,
     FpsPro,
     Raid,
     Surge,
     Dart,
+    /// Razer headsets. The older ones have one light.
+    Kraken {
+        /// Where the mode is kept: 0x1008 or 0x172d.
+        mode: u16,
+    },
+    #[serde(rename = "kraken_v3")]
+    KrakenV3(u8),
+    #[serde(rename = "kraken_v4")]
+    KrakenV4 {
+        leds: u8,
+        wireless: bool,
+    },
     /// The device says what it has; see devices/logitech.rs.
     Logitech,
 }
@@ -89,6 +136,44 @@ pub enum Corsair {
     /// Colors as red, green, blue per LED.
     Fixed,
     K57,
+}
+/// Whether an older Corsair keyboard stops typing under an app's control until it's told what each
+/// key does. The keys that aren't there have to be left out.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mapping {
+    None,
+    Ansi,
+    /// European, once the keyboard said so.
+    Iso,
+    /// The K70 MK.2 and its relatives.
+    #[serde(rename = "k70")]
+    K70,
+    #[serde(rename = "k70_iso")]
+    K70Iso,
+}
+/// Which keys have a light.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AsusKeys {
+    Tuf,
+    #[serde(rename = "tuf_k3_gen2")]
+    TufK3Gen2,
+    Azoth,
+    Falchion,
+    Scope,
+    ScopeTkl,
+    #[serde(rename = "scope2")]
+    Scope2,
+    #[serde(rename = "scope2_96")]
+    Scope296,
+    #[serde(rename = "scope2_96_rx")]
+    Scope296Rx,
+    Flare,
+    #[serde(rename = "flare2")]
+    Flare2,
+    #[serde(rename = "flare2_animate")]
+    Flare2Animate,
 }
 /// Whether an Apex has to be told that the app takes over.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -199,6 +284,231 @@ fn apex_keys() -> Vec<u8> {
     let rest = (0xe0..=0xe7).chain([0xf0, 0x31]).chain(0x87..=0x8b);
     main.chain(rest).chain(0x53..=0x63).chain([0xfb]).collect()
 }
+/// The key at each LED of an older Corsair keyboard, by its HID usage. Macro keys count as Escape and
+/// media keys as the ones below them; 0 is anything else.
+const CORSAIR_KEYS: [u8; 144] = [
+    0x29, 0x35, 0x2b, 0x39, 0xe1, 0xe0, 0x45, 0x2e, 0, 0x5f, 0x29, 0, 0x3a, 0x1e, 0x14, 4, 0x64,
+    0xe3, 0x46, 0, 0x56, 0x60, 0x29, 0, 0x3b, 0x1f, 0x1a, 0x16, 0x1d, 0xe2, 0x47, 0x2a, 0x53, 0x61,
+    0x29, 0, 0x3c, 0x20, 8, 7, 0x1b, 0, 0x48, 0x4c, 0x54, 0, 0x29, 0, 0x3d, 0x21, 0x15, 9, 6, 0x2c,
+    0x49, 0x4d, 0x55, 0x5c, 0x29, 0, 0x3e, 0x22, 0x17, 0xa, 0x19, 0, 0x4a, 0x4e, 0x56, 0x5d, 0x29,
+    0, 0x3f, 0x23, 0x1c, 0xb, 5, 0, 0x4b, 0xe5, 0x53, 0x5e, 0x29, 0, 0x40, 0x24, 0x18, 0xd, 0x11,
+    0xe6, 0x30, 0xe4, 0x54, 0x59, 0x29, 0, 0x41, 0x25, 0xc, 0xe, 0x10, 0xe7, 0x31, 0x52, 0x55,
+    0x5a, 0x29, 0, 0x42, 0x26, 0x12, 0xf, 0x36, 0x65, 0, 0x50, 0x56, 0x5b, 0x29, 0, 0x43, 0x27,
+    0x13, 0x33, 0x37, 0, 0x28, 0x51, 0x57, 0x62, 0x29, 0, 0x44, 0x2d, 0x2f, 0x34, 0x38, 0, 0, 0x4f,
+    0x58, 0x63, 0x29, 0,
+];
+/// The light bar of a K95 Platinum, from left to right.
+const CORSAIR_BAR: [usize; 19] = [
+    144, 145, 146, 158, 160, 147, 148, 149, 150, 151, 152, 153, 154, 155, 159, 162, 161, 156, 157,
+];
+/// Where the HyperX Alloy FPS and Elite take each key's light, and which key it is.
+const ALLOY_KEYS: [(usize, u8); 106] = [
+    (0x8, 0x29),
+    (0x9, 0x35),
+    (0xa, 0x2b),
+    (0xb, 0x39),
+    (0xc, 0xe1),
+    (0xd, 0xe0),
+    (0xe, 0x45),
+    (0xf, 0x2e),
+    (0x10, 0x42),
+    (0x11, 0x26),
+    (0x12, 0x12),
+    (0x13, 0xf),
+    (0x14, 0x36),
+    (0x15, 0x65),
+    (0x16, 0x32),
+    (0x17, 0x50),
+    (0x18, 0x3a),
+    (0x19, 0x1e),
+    (0x1a, 0x14),
+    (0x1b, 0x4),
+    (0x1c, 0x64),
+    (0x1d, 0xe3),
+    (0x1e, 0x46),
+    (0x20, 0x43),
+    (0x21, 0x27),
+    (0x22, 0x13),
+    (0x23, 0x33),
+    (0x24, 0x37),
+    (0x26, 0x28),
+    (0x27, 0x51),
+    (0x28, 0x3b),
+    (0x29, 0x1f),
+    (0x2a, 0x1a),
+    (0x2b, 0x16),
+    (0x2c, 0x1d),
+    (0x2d, 0xe2),
+    (0x2e, 0x47),
+    (0x2f, 0x2a),
+    (0x30, 0x44),
+    (0x31, 0x2d),
+    (0x32, 0x2f),
+    (0x33, 0x34),
+    (0x34, 0x38),
+    (0x37, 0x4f),
+    (0x38, 0x3c),
+    (0x39, 0x20),
+    (0x3a, 0x8),
+    (0x3b, 0x7),
+    (0x3c, 0x1b),
+    (0x3e, 0x48),
+    (0x3f, 0x4c),
+    (0x41, 0x5f),
+    (0x44, 0x53),
+    (0x45, 0x5e),
+    (0x48, 0x3d),
+    (0x49, 0x21),
+    (0x4a, 0x15),
+    (0x4b, 0x9),
+    (0x4c, 0x6),
+    (0x4d, 0x2c),
+    (0x4e, 0x49),
+    (0x4f, 0x4d),
+    (0x51, 0x60),
+    (0x54, 0x54),
+    (0x55, 0x59),
+    (0x58, 0x3e),
+    (0x59, 0x22),
+    (0x5a, 0x17),
+    (0x5b, 0xa),
+    (0x5c, 0x19),
+    (0x5e, 0x4a),
+    (0x5f, 0x4e),
+    (0x61, 0x61),
+    (0x64, 0x55),
+    (0x65, 0x5a),
+    (0x68, 0x3f),
+    (0x69, 0x23),
+    (0x6a, 0x1c),
+    (0x6b, 0xb),
+    (0x6c, 0x5),
+    (0x6e, 0x4b),
+    (0x6f, 0xe5),
+    (0x74, 0x56),
+    (0x75, 0x5b),
+    (0x78, 0x40),
+    (0x79, 0x24),
+    (0x7a, 0x18),
+    (0x7b, 0xd),
+    (0x7c, 0x11),
+    (0x7d, 0xe6),
+    (0x7e, 0x30),
+    (0x7f, 0xe4),
+    (0x81, 0x5c),
+    (0x84, 0x57),
+    (0x85, 0x62),
+    (0x88, 0x41),
+    (0x89, 0x25),
+    (0x8a, 0xc),
+    (0x8b, 0xe),
+    (0x8c, 0x10),
+    (0x8d, 0xe7),
+    (0x8e, 0x31),
+    (0x8f, 0x52),
+    (0x91, 0x5d),
+    (0x94, 0x58),
+    (0x95, 0x63),
+];
+/// Where the Alloy Elite takes its light bar's and then its media keys' red, green and blue.
+const ELITE_EXTRA: [[usize; 3]; 22] = [
+    [0x8, 0x29, 0x39],
+    [0x48, 0x28, 0x38],
+    [0x88, 0x78, 0x68],
+    [0x9, 0x19, 0x3a],
+    [0x89, 0x79, 0x69],
+    [0xa, 0x1a, 0x2a],
+    [0x8a, 0x7a, 0x6a],
+    [0xb, 0x1b, 0x2b],
+    [0x8b, 0x7b, 0x6b],
+    [0xc, 0x1c, 0x2c],
+    [0x8c, 0x7c, 0x6c],
+    [0xd, 0x1d, 0x2d],
+    [0x8d, 0x7d, 0x6d],
+    [0xe, 0x1e, 0x2e],
+    [0x8f, 0x6e, 0x5e],
+    [0x8e, 0x7e, 0x5d],
+    [0xf, 0x1f, 0x2f],
+    [0x4f, 0x6f, 0x5f],
+    [0x92, 0x82, 0x72],
+    [0x13, 0x23, 0x33],
+    [0x93, 0x83, 0x73],
+    [0x12, 0x22, 0x32],
+];
+/// The logo, the wheel, then three on each side.
+const RIVAL_650: [(u8, f64); 8] = [
+    (0x11, 0.5),
+    (0x10, 0.5),
+    (0x12, 0.0),
+    (0x14, 0.0),
+    (0x16, 0.0),
+    (0x13, 1.0),
+    (0x15, 1.0),
+    (0x17, 1.0),
+];
+impl AsusKeys {
+    /// The LEDs' numbers and how far right they are. They count down the columns, eight to each.
+    fn leds(self) -> Vec<(u8, f64)> {
+        // The rows that have a light in each column.
+        let columns: &[u8] = match self {
+            AsusKeys::Tuf => &[
+                0x3f, 0x30, 0x3e, 0x1f, 0x1f, 0x1f, 0x3f, 0x1e, 0x1f, 0x3f, 0x1f, 0x3f, 0x2f, 0xf,
+                1, 0x3f, 0x27, 0x37, 0x27, 0x3e, 0x1e, 0x3e, 0x16,
+            ],
+            AsusKeys::TufK3Gen2 => &[
+                0x3f, 0x2e, 0x3f, 0x1f, 0x1f, 0x1f, 0x3f, 0x1f, 0x1f, 0x1f, 0x3e, 0x3f, 7, 0x31,
+                0x3f, 0x3f, 0x3f, 0x3f, 0x17,
+            ],
+            AsusKeys::Azoth => &[
+                0x3f, 0x3f, 0x3f, 0x1f, 0x1f, 0x1f, 0x3f, 0x1f, 0x1f, 0x1f, 0x3f, 0x3f, 0x37, 0x2e,
+                0x30, 0x3e,
+            ],
+            AsusKeys::Falchion => &[
+                0x1f, 0x1f, 0x1f, 0xf, 0xf, 0xf, 0x1f, 0xf, 0xf, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f,
+            ],
+            AsusKeys::Scope => &[
+                0x3f, 0x10, 0x3e, 0x3f, 0x1f, 0x1f, 0x3f, 0x1e, 0x1f, 0x3f, 0x1f, 0x3f, 0x2f, 0xf,
+                1, 0x3f, 0x27, 0x37, 0x27, 0x3e, 0x1e, 0x3f, 0x17,
+            ],
+            AsusKeys::ScopeTkl => &[
+                0x7f, 0x50, 0x5e, 0x5f, 0x5f, 0x5f, 0x7f, 0x5e, 0x5f, 0x73, 0x5f, 0x7f, 0x6f, 0x4f,
+                0x41, 0x7f, 0x67, 0x76, 0x67, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40,
+            ],
+            AsusKeys::Scope2 => &[
+                0x3f, 0x30, 0x3e, 0x1f, 0x1f, 0x3f, 0x3f, 0x3e, 0x1f, 0x3f, 0x1f, 0x3f, 0x2f, 0xf,
+                1, 0x3f, 0x27, 0x37, 0x27, 0x3e, 0x1f, 0x3e, 0x16,
+            ],
+            AsusKeys::Scope296 => &[
+                0x3f, 0x3f, 0x3f, 0x1f, 0x1f, 0x3f, 0x3f, 0x3f, 0x1f, 0x1f, 0x3f, 0x3f, 0x3f, 0x2f,
+                0x31, 0x3f, 0x3f, 0x3f, 0x16,
+            ],
+            AsusKeys::Scope296Rx => &[
+                0x3f, 0x3f, 0x3f, 0x1f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x1f, 0x3f, 0x3f, 0x3f, 0x2b,
+                0x31, 0x3f, 0x3f, 0x3f, 0x16,
+            ],
+            AsusKeys::Flare => &[
+                0x3f, 0x30, 0x3e, 0x1f, 0x1f, 0x1f, 0x3f, 0x1e, 0x1f, 0x3f, 0x1f, 0x3f, 0x2f, 0xf,
+                1, 0x3f, 0x27, 0x37, 0x27, 0x3e, 0x1e, 0x3e, 0x16, 7,
+            ],
+            AsusKeys::Flare2 => &[
+                0x3f, 0x10, 0x3e, 0x3f, 0x1f, 0x1f, 0x3f, 0x1e, 0x1f, 0x3f, 0x1f, 0x3f, 0x2f, 0xf,
+                1, 0x3f, 0x27, 0x37, 0x27, 0x3e, 0x1e, 0x3f, 0x17,
+            ],
+            AsusKeys::Flare2Animate => &[
+                0x7f, 0x50, 0x7e, 0x7f, 0x5f, 0x5f, 0x7f, 0x5e, 0x5f, 0x7f, 0x5f, 0x7f, 0x6f, 0x4f,
+                0x41, 0x7f, 0x67, 0x77, 0x67, 0x7e, 0x5e, 0x7e, 0x56, 0x40, 0x40, 0x40, 0x40, 0x40,
+                0x40, 0x40,
+            ],
+        };
+        let xs = spread(columns.len());
+        let leds = (0..).zip(columns).zip(xs).flat_map(|((c, rows), x)| {
+            (0..8)
+                .filter(move |r| rows >> r & 1 == 1)
+                .map(move |r| (c * 8 + r, x))
+        });
+        leds.collect()
+    }
+}
 /// Bytes padded with zeros to the length the device takes.
 fn padded(bytes: &[u8], length: usize) -> Vec<u8> {
     let mut p = bytes.to_vec();
@@ -239,6 +549,22 @@ impl Lamp {
             }
             Lamp::FpsPro | Lamp::Raid | Lamp::Surge => &[(1, 0xff01)],
             Lamp::Dart => &[(2, 0xff00), (1, 0xff13)],
+            Lamp::CorsairKeys { .. } | Lamp::CorsairZones { .. } | Lamp::CorsairMouse => {
+                &[(1, 0xffc2)]
+            }
+            Lamp::AsusKeys(_) => &[(1, 0xff00)],
+            Lamp::AsusBar => &[(2, 0xff00)],
+            Lamp::AsusMouse { interface: 1, .. } => &[(1, 0xff01)],
+            Lamp::AsusMouse { interface: 2, .. } => &[(2, 0xff01)],
+            Lamp::AsusMouse { .. } | Lamp::AsusMouseLeds(_) => &[(0, 0xff01)],
+            Lamp::AsusSpatha => &[(1, 8)],
+            Lamp::Kraken { .. } | Lamp::KrakenV3(_) => &[(3, 12)],
+            Lamp::KrakenV4 { .. } => &[(5, 0xff14)],
+            Lamp::Rival650 | Lamp::ApexOld => &[(0, ANY)],
+            Lamp::ApexM750 | Lamp::Eve => &[(2, ANY)],
+            Lamp::Arctis5 => &[(5, ANY)],
+            Lamp::Siberia | Lamp::Origins2 => &[(3, ANY)],
+            Lamp::AlloyFps | Lamp::AlloyElite => &[(2, 0xff01)],
         })
     }
     /// Where each LED is, from 0 at the left to 1 at the right.
@@ -280,6 +606,37 @@ impl Lamp {
                 .map(|i| 1.0 - (i as f64 / 16.0 - 1.0).abs())
                 .chain([0.5])
                 .collect(),
+            Lamp::CorsairKeys { more, .. } => (0..if more { 168 } else { 144 })
+                .map(|i| match CORSAIR_KEYS.get(i) {
+                    Some(&key) => key_x(key),
+                    None => {
+                        let at = CORSAIR_BAR.iter().position(|&led| led == i);
+                        at.unwrap_or(0) as f64 / 18.0
+                    }
+                })
+                .collect(),
+            Lamp::CorsairZones { .. } | Lamp::AsusSpatha => spread(3),
+            Lamp::CorsairMouse => vec![0.5; 15],
+            Lamp::AsusKeys(keys) => keys.leds().into_iter().map(|(_, x)| x).collect(),
+            Lamp::AsusBar => spread(5),
+            Lamp::AsusMouse { zones, .. } => vec![0.5; zones.into()],
+            Lamp::AsusMouseLeds(n) | Lamp::KrakenV3(n) => spread(n.into()),
+            Lamp::KrakenV4 { leds, .. } => spread(leds.into()),
+            Lamp::Kraken { .. } | Lamp::Siberia => vec![0.5],
+            Lamp::Rival650 => RIVAL_650.map(|(_, x)| x).to_vec(),
+            Lamp::ApexM750 => spread(22).repeat(6),
+            // Letters, number pad, top row, macro keys, logo.
+            Lamp::ApexOld => vec![0.3, 0.9, 0.3, 0.0, 0.5],
+            Lamp::Arctis5 => spread(2),
+            Lamp::Origins2 => (0..74).map(|i| (i % 15) as f64 / 14.0).collect(),
+            Lamp::AlloyFps => ALLOY_KEYS.map(|(_, key)| key_x(key)).to_vec(),
+            Lamp::AlloyElite => ALLOY_KEYS
+                .iter()
+                .map(|(_, key)| key_x(*key))
+                .chain(spread(18))
+                .chain([0x53, 0x54, 0x55, 0x56].map(key_x))
+                .collect(),
+            Lamp::Eve => spread(10),
             Lamp::Logitech => vec![],
         }
     }
@@ -288,6 +645,7 @@ impl Lamp {
         match self {
             Lamp::Origins | Lamp::Elite2 | Lamp::Origins60 | Lamp::Haste => 500,
             Lamp::FpsPro | Lamp::Raid | Lamp::Surge => 500,
+            Lamp::Origins2 | Lamp::AlloyFps | Lamp::AlloyElite | Lamp::Eve => 500,
             _ => 20_000,
         }
     }
@@ -320,7 +678,45 @@ impl Lamp {
     }
     /// Hands the lights to the app.
     pub fn start(&self) -> Vec<Packet> {
+        let old = |bytes: &[u8]| Write(padded(bytes, 65));
         match self {
+            Lamp::CorsairKeys { keys, .. } | Lamp::CorsairZones { keys } => {
+                let app = old(&[0, 7, 5, 2, 0, 3]);
+                let missing: &[u8] = match keys {
+                    Mapping::None => return vec![app],
+                    Mapping::Ansi | Mapping::K70 => &[
+                        0x31, 0x3f, 0x41, 0x42, 0x51, 0x53, 0x55, 0x6f, 0x7e, 0x7f, 0x80, 0x81,
+                    ],
+                    Mapping::Iso => &[
+                        0x3f, 0x41, 0x42, 0x50, 0x53, 0x55, 0x6f, 0x78, 0x7e, 0x7f, 0x80, 0x81,
+                    ],
+                    Mapping::K70Iso => &[
+                        0x3f, 0x41, 0x42, 0x50, 0x53, 0x55, 0x6f, 0x78, 0x79, 0x7a, 0x7b, 0x7c,
+                        0x7d, 0x7e, 0x7f, 0x80, 0x81,
+                    ],
+                };
+                let ids = (0..=255u8).filter(|id| !missing.contains(id)).take(120);
+                // Every key does what it's made for.
+                let pairs: Vec<u8> = ids.flat_map(|id| [id, 0xc0]).collect();
+                let mut all = vec![old(&[0, 7, 4, 2]), app, old(&[0, 7, 5, 8, 0, 1])];
+                all.extend(
+                    pairs
+                        .chunks(60)
+                        .map(|p| old(&[&[0, 7, 0x40, 30, 0], p].concat())),
+                );
+                all
+            }
+            Lamp::CorsairMouse => vec![old(&[0, 7, 4, 2]), old(&[0, 7, 5, 2, 0, 1])],
+            Lamp::KrakenV3(_) => [&[0x40, 1, 0, 15, 8][..], &[0x40, 2, 0, 0, 255]]
+                .map(|p| Write(padded(p, 15)))
+                .to_vec(),
+            Lamp::ApexM750 => [
+                &[0, 0, 0, 0, 1, 0, 0x85][..],
+                &[0, 0, 0, 0, 3, 1, 0, 255],
+                &[0, 0, 0, 0, 1, 0, 0x85],
+            ]
+            .map(|p| Feature(padded(p, 513)))
+            .to_vec(),
             Lamp::Corsair { register, .. } => {
                 vec![self.corsair(&[1, 3, 0, 2]), self.corsair(&[2, *register])]
             }
@@ -358,6 +754,9 @@ impl Lamp {
             Lamp::Apex { start, .. } => {
                 let own = if *start == Start::Always { 0x41 } else { 0x3b };
                 vec![Write(padded(&[0, own], 65))]
+            }
+            Lamp::CorsairKeys { .. } | Lamp::CorsairZones { .. } | Lamp::CorsairMouse => {
+                vec![Write(padded(&[0, 7, 4, 1], 65))]
             }
             _ => vec![],
         }
@@ -515,7 +914,196 @@ impl Lamp {
             Lamp::Dart => zones(&|_, [r, g, b]| {
                 Write(padded(&[0, 0xd2, 0x20, 0, 8, r, g, b, r, g, b, 100, 0], 65))
             }),
+            Lamp::CorsairKeys { .. } => {
+                let mut all = vec![];
+                for (channel, finish) in [(0, 1), (1, 1), (2, 2)] {
+                    let values: Vec<u8> = colors.iter().map(|c| c[channel]).collect();
+                    for (n, part) in (1..).zip(values.chunks(60)) {
+                        let head = [0, 0x7f, n, part.len() as u8, 0];
+                        all.push(Write(padded(&[&head, part].concat(), 65)));
+                    }
+                    let show = [0, 7, 0x28, channel as u8 + 1, 3, finish];
+                    all.push(Write(padded(&show, 65)));
+                }
+                all
+            }
+            Lamp::CorsairZones { .. } => {
+                vec![Write(padded(
+                    &[&[0, 7, 0x25, 0, 0], &flat()[..]].concat(),
+                    65,
+                ))]
+            }
+            Lamp::CorsairMouse => {
+                let leds = (0..).zip(colors).flat_map(|(i, [r, g, b])| [i, *r, *g, *b]);
+                let head = [0, 7, 0x22, colors.len() as u8, 0];
+                vec![Write(padded(
+                    &head.into_iter().chain(leds).collect::<Vec<_>>(),
+                    65,
+                ))]
+            }
+            Lamp::AsusKeys(_) | Lamp::AsusBar => {
+                let ids: Vec<u8> = match *self {
+                    Lamp::AsusKeys(keys) => keys.leds().into_iter().map(|(id, _)| id).collect(),
+                    _ => vec![0; colors.len()],
+                };
+                let leds: Vec<_> = ids.into_iter().zip(colors).collect();
+                let send = |part: &[(u8, &Rgb)]| {
+                    let mut p = vec![0, 0xc0, 0x81, part.len() as u8, 0];
+                    p.extend(part.iter().flat_map(|(id, [r, g, b])| [*id, *r, *g, *b]));
+                    [Write(padded(&p, 65)), Pause(2)]
+                };
+                leds.chunks(15).flat_map(send).collect()
+            }
+            // Never 0x50 here: that saves.
+            Lamp::AsusMouse { bright, .. } => {
+                zones(&|i, [r, g, b]| Write(padded(&[0, 0x51, 0x28, i, 0, 0, bright, r, g, b], 65)))
+            }
+            Lamp::AsusMouseLeds(_) => {
+                let send = |(i, part): (u8, &[Rgb])| {
+                    let head = [0, 0x51, 0x29, part.len() as u8, 0, i * 5];
+                    Write(padded(&[&head, &part.concat()[..]].concat(), 65))
+                };
+                (0..).zip(colors.chunks(5)).map(send).collect()
+            }
+            Lamp::AsusSpatha => {
+                vec![Feature(padded(
+                    &[&[16, 0, 0xf0, 0], &flat()[..]].concat(),
+                    33,
+                ))]
+            }
+            Lamp::Kraken { mode } => {
+                let [high, low] = mode.to_be_bytes();
+                let color = [&[4, 0x40, 3, 0x11, 0x89], &flat()[..]].concat();
+                [&color[..], &[4, 0x40, 1, high, low, 1]]
+                    .map(|p| Write(padded(p, 37)))
+                    .to_vec()
+            }
+            Lamp::KrakenV3(_) => {
+                vec![Write(padded(&[&[0x40, 3, 0], &flat()[..]].concat(), 15))]
+            }
+            Lamp::KrakenV4 { leds, wireless } => {
+                let link = if wireless { 0x80 } else { 0 };
+                let head = [
+                    2,
+                    0,
+                    0x60,
+                    0,
+                    0,
+                    0,
+                    5 + 3 * leds,
+                    15,
+                    3,
+                    link,
+                    0,
+                    0,
+                    0,
+                    0,
+                    leds - 1,
+                ];
+                vec![Write(padded(&[&head, &flat()[..]].concat(), 64))]
+            }
+            Lamp::Rival650 => {
+                let color = |(i, [r, g, b]): (u8, Rgb)| {
+                    let mut look = padded(&[0, 3, 0, 0, 0, 0x30, 0, 0x10, 0x27], 61);
+                    look[0x17] = 1;
+                    look[0x1f..0x24].copy_from_slice(&[4, r, g, b, 255]);
+                    look[0x28] = 255;
+                    look[0x2a] = 0x54;
+                    look[0x2d..0x33].copy_from_slice(&[255, 0x54, r, g, b, 0x56]);
+                    let rest: [&[u8]; 3] = [
+                        &[0, 3, 0, 0x30, 0, 0x2c],
+                        &[0, 5, 0, i, 255, 0, 0, 0, 0, 0x5c],
+                        &[0, 0x1c, 0, 0x55, 0, 0x46],
+                    ];
+                    [Write(look)]
+                        .into_iter()
+                        .chain(rest.map(|p| Write(padded(p, 61))))
+                };
+                let leds = RIVAL_650.iter().map(|led| led.0);
+                leds.zip(colors.iter().copied()).flat_map(color).collect()
+            }
+            Lamp::ApexM750 => {
+                let head = [0, 0, 0, 1, 0x8e, 1, 3, 6, 0x16];
+                vec![Feature(padded(&[&head, &flat()[..]].concat(), 513))]
+            }
+            Lamp::ApexOld => {
+                let parts = colors.iter().flat_map(|[r, g, b]| [*r, *g, *b, 8]);
+                let p: Vec<u8> = [0, 7, 0].into_iter().chain(parts).collect();
+                vec![Write(padded(&p, 33))]
+            }
+            Lamp::Arctis5 => {
+                let zone = |(i, [r, g, b]): (u8, Rgb)| {
+                    let packets: [&[u8]; 6] = [
+                        &[6, 0x81, 0x43, 1, 0x22],
+                        &[6, 0x81, 0x43, 1, 0x23],
+                        &[
+                            6, 0x8a, 0x42, 0, 0x20, 0x41, 0, r, g, b, 255, 0x32, 0xc8, 0xc8,
+                        ],
+                        &[6, 0x8a, 0x42, 0, 0x20, 0x41, 8, i, 1],
+                        &[6, 0x8a, 0x42, 0, 0x20, 0x60, i],
+                        &[6, 0x8a, 0x42, 0, 0x20, 5],
+                    ];
+                    packets.map(|p| Write(padded(p, 37)))
+                };
+                (0..).zip(colors.iter().copied()).flat_map(zone).collect()
+            }
+            Lamp::Siberia => {
+                let color = [&[1, 0, 0x83, 3], &flat()[..]].concat();
+                [
+                    &[1, 0, 0x95, 2, 0x80, 0xbf][..],
+                    &[1, 0, 0x80, 2, 0x52, 0x20],
+                    &color,
+                    &[1, 0, 0x93, 2, 3, 0x80],
+                ]
+                .map(|p| Write(padded(p, 16)))
+                .to_vec()
+            }
+            Lamp::Origins2 | Lamp::Eve => {
+                let mut all = vec![Write(padded(&[0x44, 1, 4], 65))];
+                all.extend((0..).zip(colors.chunks(20)).map(|(i, part)| {
+                    Write(padded(&[&[0x44, 2, i, 0], &part.concat()[..]].concat(), 65))
+                }));
+                all
+            }
+            Lamp::AlloyFps | Lamp::AlloyElite => {
+                let mut all = vec![];
+                for channel in 0..3 {
+                    let mut p = padded(&[7, 0x16, channel as u8 + 1, 0xa0], 264);
+                    for ((at, _), color) in ALLOY_KEYS.iter().zip(colors) {
+                        p[*at] = color[channel];
+                    }
+                    all.extend([Feature(p), Pause(5)]);
+                }
+                if *self == Lamp::AlloyElite {
+                    let mut p = padded(&[7, 0x16, 4, 0xa0], 264);
+                    for (at, color) in ELITE_EXTRA.iter().zip(&colors[ALLOY_KEYS.len()..]) {
+                        for channel in 0..3 {
+                            p[at[channel]] = color[channel];
+                        }
+                    }
+                    all.push(Feature(p));
+                }
+                all
+            }
             Lamp::Logitech => vec![],
+        }
+    }
+    /// Asks an older Corsair for its layout, which is this byte of the answer: 1 is European.
+    pub const LAYOUT_QUESTION: ([u8; 3], usize) = ([0, 14, 1], 0x17);
+    /// This keyboard with that layout. None if it types on without knowing.
+    pub fn with_layout(self, layout: u8) -> Option<Self> {
+        let iso = |keys| match keys {
+            Mapping::None => None,
+            Mapping::K70 if layout == 1 => Some(Mapping::K70Iso),
+            Mapping::Ansi if layout == 1 => Some(Mapping::Iso),
+            keys => Some(keys),
+        };
+        match self {
+            Lamp::CorsairKeys { more, keys } => {
+                iso(keys).map(|keys| Lamp::CorsairKeys { more, keys })
+            }
+            Lamp::CorsairZones { keys } => iso(keys).map(|keys| Lamp::CorsairZones { keys }),
+            _ => None,
         }
     }
 }
@@ -763,6 +1351,215 @@ mod tests {
         assert_eq!(bytes(&k57.start()[1])[..4], [0, 0x80, 2, 0x5f]);
         // Its own lights come back.
         assert_eq!(bytes(&k57.stop()[0])[..6], [0, 0x80, 1, 3, 0, 1]);
+    }
+    fn bytes(p: &Packet) -> &[u8] {
+        match p {
+            Write(b) | Feature(b) => b,
+            p => panic!("{p:?}"),
+        }
+    }
+    fn frames(l: Lamp, color: Rgb) -> Vec<Packet> {
+        let sent = l.paint(0, &vec![color; l.leds().len()]);
+        sent.into_iter()
+            .filter(|p| !matches!(p, Pause(_)))
+            .collect()
+    }
+    #[test]
+    fn older_corsair_frames() {
+        let kit = |more, keys| Lamp::CorsairKeys { more, keys };
+        // Reds, greens, blues: three blocks each, then a packet that shows them.
+        let sent = frames(kit(false, Mapping::None), SEA);
+        assert_eq!(sent.len(), 12);
+        assert_eq!(bytes(&sent[0])[..7], [0, 0x7f, 1, 60, 0, 1, 1]);
+        assert_eq!(bytes(&sent[2])[..5], [0, 0x7f, 3, 24, 0]);
+        assert_eq!(bytes(&sent[2])[28..30], [1, 0]);
+        assert_eq!(bytes(&sent[3])[..6], [0, 7, 0x28, 1, 3, 1]);
+        assert_eq!(bytes(&sent[4])[5], 2);
+        assert_eq!(bytes(&sent[11])[..6], [0, 7, 0x28, 3, 3, 2]);
+        let sent = frames(kit(true, Mapping::Ansi), SEA);
+        assert_eq!(bytes(&sent[2])[3], 48);
+        // Escape, F12 and the number pad's 9.
+        let xs = kit(false, Mapping::None).leds();
+        assert!(xs[0] == 0.0 && xs[6] > 0.6 && xs[33] > 0.9);
+
+        // Only keyboards that would stop typing get told what their keys do.
+        let start = kit(false, Mapping::None).start();
+        assert_eq!(start.len(), 1);
+        assert_eq!(bytes(&start[0])[..6], [0, 7, 5, 2, 0, 3]);
+        let keys = |m| -> Vec<u8> {
+            let start = kit(false, m).start();
+            assert_eq!(bytes(&start[0])[..4], [0, 7, 4, 2]);
+            assert_eq!(bytes(&start[2])[..6], [0, 7, 5, 8, 0, 1]);
+            assert_eq!(start.len(), 7);
+            let pairs = start[3..].iter().flat_map(|p| {
+                assert_eq!(bytes(p)[..5], [0, 7, 0x40, 30, 0]);
+                bytes(p)[5..].chunks(2)
+            });
+            pairs
+                .map(|k| {
+                    assert_eq!(k[1], 0xc0);
+                    k[0]
+                })
+                .collect()
+        };
+        let ansi = keys(Mapping::Ansi);
+        assert_eq!((ansi.len(), ansi[0], ansi[0x31]), (120, 0, 0x32));
+        assert!(ansi.contains(&0x50) && !ansi.contains(&0x51));
+        let iso = keys(Mapping::Iso);
+        assert!(iso.contains(&0x31) && !iso.contains(&0x50));
+        assert_eq!(keys(Mapping::K70), ansi);
+        let iso = keys(Mapping::K70Iso);
+        assert!(iso.contains(&0x77) && !iso.contains(&0x79) && iso[119] == 0x88);
+        assert_eq!(
+            bytes(&kit(false, Mapping::Ansi).stop()[0])[..4],
+            [0, 7, 4, 1]
+        );
+
+        let zones = Lamp::CorsairZones {
+            keys: Mapping::Ansi,
+        };
+        assert_eq!(zones.start().len(), 7);
+        assert_eq!(
+            bytes(&frames(zones, SEA)[0])[..9],
+            [0, 7, 0x25, 0, 0, 1, 2, 3, 1]
+        );
+        assert_eq!(
+            bytes(&Lamp::CorsairMouse.start()[1])[..6],
+            [0, 7, 5, 2, 0, 1]
+        );
+        let sent = frames(Lamp::CorsairMouse, SEA);
+        assert_eq!(
+            bytes(&sent[0])[..13],
+            [0, 7, 0x22, 15, 0, 0, 1, 2, 3, 1, 1, 2, 3]
+        );
+        // The layout is only asked where it matters.
+        assert_eq!(
+            kit(false, Mapping::K70).with_layout(1),
+            Some(kit(false, Mapping::K70Iso))
+        );
+        assert_eq!(
+            kit(true, Mapping::Ansi).with_layout(1),
+            Some(kit(true, Mapping::Iso))
+        );
+        assert_eq!(
+            kit(true, Mapping::Ansi).with_layout(0),
+            Some(kit(true, Mapping::Ansi))
+        );
+        assert_eq!(kit(true, Mapping::None).with_layout(1), None);
+    }
+    #[test]
+    fn asus_frames() {
+        let sent = frames(Lamp::AsusKeys(AsusKeys::Falchion), SEA);
+        assert_eq!(sent.len(), 5);
+        // Numbered down the columns, eight to each.
+        assert_eq!(
+            bytes(&sent[0])[..13],
+            [0, 0xc0, 0x81, 15, 0, 0, 1, 2, 3, 1, 1, 2, 3]
+        );
+        assert_eq!(bytes(&sent[0])[5 + 4 * 5], 8);
+        assert_eq!(bytes(&sent[4])[3], 10);
+        let xs = Lamp::AsusKeys(AsusKeys::Falchion).leds();
+        assert_eq!((xs.len(), xs[0], xs[69]), (70, 0.0, 1.0));
+        let sent = frames(Lamp::AsusBar, SEA);
+        assert_eq!(
+            bytes(&sent[0])[..13],
+            [0, 0xc0, 0x81, 5, 0, 0, 1, 2, 3, 0, 1, 2, 3]
+        );
+        let mouse = Lamp::AsusMouse {
+            zones: 3,
+            bright: 100,
+            interface: 2,
+        };
+        assert_eq!(mouse.place(), Some(&[(2, 0xff01)][..]));
+        let sent = frames(mouse, SEA);
+        assert_eq!(sent.len(), 3);
+        assert_eq!(
+            bytes(&sent[2])[..11],
+            [0, 0x51, 0x28, 2, 0, 0, 100, 1, 2, 3, 0]
+        );
+        let sent = frames(Lamp::AsusMouseLeds(9), SEA);
+        assert_eq!(bytes(&sent[0])[..9], [0, 0x51, 0x29, 5, 0, 0, 1, 2, 3]);
+        assert_eq!(bytes(&sent[1])[..9], [0, 0x51, 0x29, 4, 0, 5, 1, 2, 3]);
+        assert_eq!(
+            bytes(&frames(Lamp::AsusSpatha, SEA)[0])[..8],
+            [0x10, 0, 0xf0, 0, 1, 2, 3, 1]
+        );
+    }
+    #[test]
+    fn razer_headset_frames() {
+        let kraken = frames(Lamp::Kraken { mode: 0x172d }, SEA);
+        assert_eq!(bytes(&kraken[0])[..9], [4, 0x40, 3, 0x11, 0x89, 1, 2, 3, 0]);
+        assert_eq!(bytes(&kraken[1])[..7], [4, 0x40, 1, 0x17, 0x2d, 1, 0]);
+        assert_eq!(bytes(&kraken[0]).len(), 37);
+        let v3 = Lamp::KrakenV3(4);
+        assert_eq!(bytes(&v3.start()[0])[..6], [0x40, 1, 0, 0x0f, 8, 0]);
+        assert_eq!(bytes(&v3.start()[1])[..6], [0x40, 2, 0, 0, 255, 0]);
+        assert_eq!(
+            bytes(&frames(v3, SEA)[0]),
+            [0x40, 3, 0, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3]
+        );
+        let v4 = frames(
+            Lamp::KrakenV4 {
+                leds: 9,
+                wireless: true,
+            },
+            SEA,
+        );
+        assert_eq!(bytes(&v4[0]).len(), 64);
+        assert_eq!(bytes(&v4[0])[..10], [2, 0, 0x60, 0, 0, 0, 32, 15, 3, 0x80]);
+        assert_eq!(bytes(&v4[0])[10..19], [0, 0, 0, 0, 8, 1, 2, 3, 1]);
+    }
+    #[test]
+    fn more_steelseries_and_hyperx_frames() {
+        let sent = frames(Lamp::Rival650, SEA);
+        assert_eq!((sent.len(), bytes(&sent[0]).len()), (32, 61));
+        assert_eq!(bytes(&sent[0])[..9], [0, 3, 0, 0, 0, 0x30, 0, 0x10, 0x27]);
+        assert_eq!(bytes(&sent[0])[0x1f..0x24], [4, 1, 2, 3, 255]);
+        assert_eq!(bytes(&sent[0])[0x2f..0x33], [1, 2, 3, 0x56]);
+        assert_eq!(bytes(&sent[1])[..6], [0, 3, 0, 0x30, 0, 0x2c]);
+        assert_eq!(
+            bytes(&sent[2])[..10],
+            [0, 5, 0, 0x11, 255, 0, 0, 0, 0, 0x5c]
+        );
+        assert_eq!(bytes(&sent[3])[..6], [0, 0x1c, 0, 0x55, 0, 0x46]);
+        assert_eq!(bytes(&sent[6])[3], 0x10);
+        let sent = frames(Lamp::ApexM750, SEA);
+        assert_eq!(Lamp::ApexM750.start().len(), 3);
+        assert_eq!(bytes(&sent[0]).len(), 513);
+        assert_eq!(bytes(&sent[0])[3..12], [1, 0x8e, 1, 3, 6, 0x16, 1, 2, 3]);
+        assert_eq!(
+            bytes(&frames(Lamp::ApexOld, SEA)[0])[..8],
+            [0, 7, 0, 1, 2, 3, 8, 1]
+        );
+        let sent = frames(Lamp::Arctis5, SEA);
+        assert_eq!((sent.len(), bytes(&sent[0]).len()), (12, 37));
+        assert_eq!(
+            bytes(&sent[2])[..14],
+            [6, 0x8a, 0x42, 0, 0x20, 0x41, 0, 1, 2, 3, 255, 0x32, 0xc8, 0xc8]
+        );
+        assert_eq!(
+            bytes(&sent[9])[..9],
+            [6, 0x8a, 0x42, 0, 0x20, 0x41, 8, 1, 1]
+        );
+        let sent = frames(Lamp::Siberia, SEA);
+        assert_eq!(bytes(&sent[2])[..8], [1, 0, 0x83, 3, 1, 2, 3, 0]);
+        assert_eq!((sent.len(), bytes(&sent[0]).len()), (4, 16));
+
+        let sent = frames(Lamp::Origins2, SEA);
+        assert_eq!(bytes(&sent[0])[..4], [0x44, 1, 4, 0]);
+        assert_eq!(bytes(&sent[4])[..7], [0x44, 2, 3, 0, 1, 2, 3]);
+        assert_eq!((sent.len(), bytes(&sent[4])[4 + 14 * 3]), (5, 0));
+        assert_eq!(frames(Lamp::Eve, SEA).len(), 2);
+        let sent = frames(Lamp::AlloyFps, SEA);
+        assert_eq!((sent.len(), bytes(&sent[0]).len()), (3, 264));
+        assert_eq!(bytes(&sent[1])[..9], [7, 0x16, 2, 0xa0, 0, 0, 0, 0, 2]);
+        assert_eq!(bytes(&sent[1])[0x1f], 0);
+        let sent = frames(Lamp::AlloyElite, SEA);
+        assert_eq!(bytes(&sent[3])[..10], [7, 0x16, 4, 0xa0, 0, 0, 0, 0, 1, 1]);
+        assert_eq!(
+            (sent.len(), bytes(&sent[3])[0x29], bytes(&sent[3])[0x39]),
+            (4, 2, 3)
+        );
     }
     #[test]
     fn steelseries_frames() {

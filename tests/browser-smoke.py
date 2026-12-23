@@ -26,7 +26,7 @@ with sync_playwright() as p:
     page.get_by_role("complementary").get_by_role("button", name="Activity", exact=True).click()
     page.get_by_text("Battery history", exact=True).wait_for()
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_text("Hardware diagnostics", exact=True).wait_for()
+    page.get_by_text("Hardware report", exact=True).wait_for()
     page.get_by_role("switch", name="Mute notifications").dispatch_event("click")
     page.get_by_text("Notifications muted", exact=True).wait_for()
     page.get_by_role("button", name="Profiles", exact=True).click()
@@ -374,22 +374,22 @@ with sync_playwright() as p:
         go(page, "Lighting")
         page.get_by_role("tab", name="Other devices").click()
         # What is plugged in shows before anything is controlled.
-        page.get_by_text("Razer BlackWidow V3", exact=False).wait_for(timeout=3000)
+        page.get_by_text("ASUS ROG Strix Scope", exact=False).wait_for(timeout=3000)
         page.get_by_role("switch", name="Control these lights").dispatch_event("click")
         page.get_by_role("button", name="Confirm", exact=True).click()
-        page.get_by_role("button", name="Razer BlackWidow V3").click(timeout=3000)
-        page.get_by_role("switch", name="Sync Razer BlackWidow V3 with keyboard").dispatch_event("click")
-        page.get_by_role("button", name="Razer BlackWidow V3 Static").wait_for(timeout=3000)
+        page.get_by_role("button", name="ASUS ROG Strix Scope").click(timeout=3000)
+        page.get_by_role("switch", name="Sync ASUS ROG Strix Scope with keyboard").dispatch_event("click")
+        page.get_by_role("button", name="ASUS ROG Strix Scope Static").wait_for(timeout=3000)
         page.get_by_role("button", name="Corsair M65 RGB ULTRA Synced").wait_for(timeout=3000)
         # One the app has to leave alone says why.
         page.get_by_text("Paused: SteelSeries GG is running").wait_for(timeout=3000)
         assert page.get_by_role("button", name="SteelSeries Rival 3").count() == 0
         page.get_by_role("tab", name="Sync").click()
-        assert not page.get_by_role("switch", name="Sync Razer BlackWidow V3", exact=True).is_checked()
+        assert not page.get_by_role("switch", name="Sync ASUS ROG Strix Scope", exact=True).is_checked()
         page.get_by_role("button", name="Sync all", exact=True).click()
         page.get_by_role("button", name="Confirm", exact=True).click()
         page.get_by_text("Everything synced").wait_for(timeout=3000)
-        assert page.get_by_role("switch", name="Sync Razer BlackWidow V3", exact=True).is_checked()
+        assert page.get_by_role("switch", name="Sync ASUS ROG Strix Scope", exact=True).is_checked()
 
     def a_mouse_with_only_lights_and_battery():
         page = fresh("/src/api.js", {"model: models.mouse": "model: { brand: 'Razer', name: 'Viper Ultimate', battery: true, full: false, zones: [] }"})
@@ -414,6 +414,51 @@ with sync_playwright() as p:
         page.add_init_script("localStorage.setItem('parts', JSON.stringify({ mouse: 'Model D Wireless', board: 'X' }))")
         page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
         page.get_by_role("heading", name="Model D Wireless").wait_for(timeout=3000)
+
+    def window_buttons_share_the_header():
+        demo = fresh().evaluate("import('/src/api.js').then((m) => m.api.dashboard())")
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        # Stands in for the desktop window, which has no title bar of its own.
+        page.add_init_script(f"""
+            window.isTauri = true;
+            window.calls = [];
+            window.__TAURI_INTERNALS__ = {{
+                metadata: {{ currentWindow: {{ label: "main" }}, currentWebview: {{ label: "main" }} }},
+                transformCallback: () => 1,
+                invoke: async (command) => {{
+                    window.calls.push(command);
+                    if (command === "dashboard") return {json.dumps(demo)};
+                    return command.endsWith("is_maximized") ? false : [];
+                }},
+            }};
+        """)
+        page.goto("http://127.0.0.1:1420/", wait_until="networkidle")
+        for width in [1280, 900, 1920]:
+            page.set_viewport_size({"width": width, "height": 700})
+            title = page.get_by_role("heading", level=1)
+            refresh = page.get_by_role("button", name="Refresh").bounding_box()
+            minimize = page.get_by_role("button", name="Minimize").bounding_box()
+            close = page.get_by_role("button", name="Close to tray").bounding_box()
+            middle = refresh["y"] + refresh["height"] / 2
+            assert abs(minimize["y"] + minimize["height"] / 2 - middle) < 2, (width, minimize, refresh)
+            assert refresh["x"] + refresh["width"] <= minimize["x"], (width, minimize, refresh)
+            # In the corner, so it's easy to hit in a maximized window.
+            assert close["y"] == 0 and close["x"] + close["width"] == width, (width, close)
+            assert title.evaluate("e => e.scrollWidth <= e.clientWidth"), width
+        # The longest name fits in the smallest window.
+        page.set_viewport_size({"width": 900, "height": 680})
+        go(page, "HyperX")
+        assert title.evaluate("e => e.scrollWidth <= e.clientWidth")
+        # The device's card stays right under the header while its settings scroll.
+        page.set_viewport_size({"width": 1280, "height": 700})
+        go(page, "Glorious")
+        page.get_by_role("button", name="Apply mouse lighting").scroll_into_view_if_needed()
+        card = page.locator("main [role=img]").first.locator("..")
+        assert 60 <= card.bounding_box()["y"] <= 76, card.bounding_box()
+        # The header drags the window.
+        assert page.evaluate("document.elementFromPoint(600, 5).hasAttribute('data-tauri-drag-region')")
+        page.get_by_role("button", name="Minimize").click()
+        assert "plugin:window|minimize" in page.evaluate("window.calls")
 
     latest = "Promise.resolve(`v${version}`)"
 
@@ -492,6 +537,56 @@ with sync_playwright() as p:
         page.get_by_role("button", name="I/O cover").wait_for(timeout=3000)
         assert page.get_by_role("main").get_by_role("button", name="Synced").count() == 6
 
+    def a_card_that_saves_plays_its_own_effects():
+        page = fresh("/src/api.js", {
+            'gpu: { brand: "Gigabyte", name: "RTX 3070 Eagle OC" }':
+            'gpu: { brand: "Zotac", name: "RTX 3090 Trinity", effects: ["off", "static", "breathing", "spectrum"] }'
+        })
+        go(page, "Lighting")
+        page.get_by_text("Plays its closest effect by itself").wait_for()
+        page.get_by_role("tab", name="Graphics card").click()
+        page.get_by_text("keeps every change in its own memory", exact=False).wait_for()
+        page.get_by_role("switch", name="Control graphics card lights").dispatch_event("click")
+        page.get_by_text("keeps each new look in its own memory", exact=False).wait_for()
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_role("textbox", name="Effect").click()
+        assert page.get_by_role("option").all_inner_texts() == ["Off", "Static", "Breathing", "Spectrum cycle"]
+        # Other cards have them all.
+        page = fresh()
+        go(page, "Lighting")
+        page.get_by_role("tab", name="Graphics card").click()
+        page.get_by_role("switch", name="Control graphics card lights").dispatch_event("click")
+        page.get_by_text("saves nothing to the card", exact=False).wait_for()
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_role("textbox", name="Effect").click()
+        assert page.get_by_role("option").count() == 6
+
+    def the_hardware_report_is_copied():
+        page = fresh()
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        go(page, "Settings")
+        shown = page.get_by_role("region", name="Hardware report")
+        shown.get_by_text("Motherboard: ", exact=False).wait_for()
+        page.get_by_role("button", name="Copy report").click()
+        page.get_by_text("Report copied").wait_for()
+        # Windows turns the line ends into its own.
+        copied = page.evaluate("navigator.clipboard.readText()")
+        assert copied.split() == shown.inner_text().split(), copied
+
+    def a_synced_light_shows_what_it_plays():
+        # One light can't show a wave, so it cycles through the wave's colors.
+        for theirs, shown in [("Rainbow wave", "Spectrum cycle"), ("Confetti", "Spectrum cycle"), ("Swipe", "Breathing"), ("Per-key", "Static")]:
+            page = fresh()
+            go(page, "Lighting")
+            page.get_by_role("textbox", name="Effect").click()
+            page.get_by_role("option", name=theirs, exact=True).click()
+            page.wait_for_timeout(300)
+            page.get_by_role("tab", name="Graphics card").click()
+            page.get_by_role("switch", name="Control graphics card lights").dispatch_event("click")
+            page.get_by_role("button", name="Confirm", exact=True).click()
+            effect = page.get_by_role("textbox", name="Effect").input_value()
+            assert effect == shown, f"{theirs}: {effect}"
+
     def another_model_of_the_same_kind():
         page = fresh("/src/api.js", {"Model D Wireless": "Model Z Test", "Addressable header 1": "Fan header", "RTX 3070 Eagle OC": "Card Z Test"})
         page.get_by_role("heading", name="Model Z Test").wait_for(timeout=3000)
@@ -532,6 +627,9 @@ with sync_playwright() as p:
         a_pc_with_nothing_supported,
         a_headset_alone_has_no_lights,
         only_the_zones_the_board_has,
+        a_card_that_saves_plays_its_own_effects,
+        the_hardware_report_is_copied,
+        a_synced_light_shows_what_it_plays,
         a_board_that_has_not_answered_yet,
         a_mouse_with_only_lights_and_battery,
         hardware_remembered_by_an_older_version,
@@ -544,6 +642,7 @@ with sync_playwright() as p:
         updates_can_be_turned_off,
         backup_and_restore,
         shortcuts_are_recorded,
+        window_buttons_share_the_header,
     ]:
         try:
             check()

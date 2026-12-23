@@ -11,9 +11,9 @@ Get the Windows installer from the [latest release](https://github.com/Mohammad-
 | | |
 | --- | --- |
 | [Motherboards](docs/supported/motherboards.md) | ASUS, ASRock, Gigabyte, MSI, by socket: AM5, AM4, LGA 1851, 1700, 1200, 1151 |
-| [Graphics cards](docs/supported/graphics-cards.md) | ASUS, Gigabyte, MSI (NVIDIA) |
-| [Keyboards](docs/supported/keyboards.md) | Corsair, HyperX, Logitech, Razer, SteelSeries |
-| [Mice](docs/supported/mice.md) | Corsair, Glorious, HyperX, Logitech, Razer, SteelSeries |
+| [Graphics cards](docs/supported/graphics-cards.md) | NVIDIA and AMD cards of ASRock, ASUS, Colorful, EVGA, Gainward, GALAX, Gigabyte, KFA2, Manli, MSI, Palit, PNY, PowerColor, Sapphire, Zotac |
+| [Keyboards](docs/supported/keyboards.md) | ASUS, Corsair, HyperX, Logitech, Razer, SteelSeries |
+| [Mice](docs/supported/mice.md) | ASUS, Corsair, Glorious, HyperX, Logitech, Razer, SteelSeries |
 | [Headsets](docs/supported/headsets.md) | Corsair, HyperX, Logitech, Razer, SteelSeries |
 
 Models marked ✅ on those pages were tried on real hardware. The others are new and need people to try them. `HARDWARE.md` explains how to add a model.
@@ -58,7 +58,7 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 - `src-tauri/src/studio.rs`: app, tray, settings file, notifications and commands.
 - `src-tauri/src/devices/`: the worker. `mod.rs` runs its threads: `lighting` drives the lights, `lights` those of other brands' keyboards, mice and headsets, and `monitor` handles batteries, alerts, history, and mouse and headset settings. The other files each hold one kind of device, the effects or the history.
 - `src-tauri/src/model.rs`: settings, profiles and battery alert rules.
-- `src-tauri/src/protocol.rs`, `boards.rs`, `peripherals.rs`, `gpu.rs`: what is sent to the original devices, to motherboards, to other brands' keyboards, mice and headsets, and to graphics cards.
+- `src-tauri/src/protocol.rs`, `boards.rs`, `peripherals.rs`, `gpu/`: what is sent to the original devices, to motherboards, to other brands' keyboards, mice and headsets, and to graphics cards.
 - `src-tauri/src/hardware.rs`, `shortcuts.rs`: finding the hardware in this PC, and system-wide shortcuts.
 
 ## What works in the UI and what is experimental
@@ -87,7 +87,7 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 
 Not included: automation rules, macros, button remapping, headset EQ, volume and microphone controls.
 
-Persistent data is reused from `%LOCALAPPDATA%\PeripheralHub`: `settings.json`, `mouse.json` (the last values sent to the mouse), `battery-history.json`/`.csv`, `notifications.log`, `hardware-inventory.json`. If `settings.json` can't be read, the app keeps a copy as `settings.damaged.json` before starting with defaults. The last headset value sent and the unread marker are kept in the WebView's local storage. The diagnostic inventory has no serial numbers or paths. There is no cloud account or telemetry; the update check is the only internet request.
+Persistent data is reused from `%LOCALAPPDATA%\PeripheralHub`: `settings.json`, `mouse.json` (the last values sent to the mouse), `battery-history.json`/`.csv`, `notifications.log`. If `settings.json` can't be read, the app keeps a copy as `settings.damaged.json` before starting with defaults. The last headset value sent and the unread marker are kept in the WebView's local storage. The hardware report under Settings has no serial numbers, paths or Bluetooth devices, and is only sent if you send it. There is no cloud account or telemetry; the update check is the only internet request.
 
 ## Validation commands
 

@@ -1,0 +1,7 @@
+.report {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  font-size: var(--mantine-font-size-xs);
+  user-select: text;
+}

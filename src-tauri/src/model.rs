@@ -370,6 +370,8 @@ pub struct Model {
     pub battery: bool,
     /// The names of a motherboard's lights.
     pub zones: Vec<String>,
+    /// The effects a graphics card can play, if it can't show them all.
+    pub effects: &'static [&'static str],
 }
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Reading {

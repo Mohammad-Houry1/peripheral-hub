@@ -32,7 +32,7 @@ import { api, desktop } from "./api";
 import LightsOff from "./components/LightsOff";
 import Logo from "./components/Logo";
 import Banner from "./components/Banner";
-import TitleBar from "./components/TitleBar";
+import WindowButtons from "./components/WindowButtons";
 import { defaultConfig, describe, emptyReading, ownLights } from "./devices";
 import ErrorBoundary from "./ErrorBoundary";
 import { glow, profileOf } from "./lighting";
@@ -82,7 +82,6 @@ export default function App() {
     [confirm, setConfirm] = useState(null),
     [mobile, setMobile] = useState(false),
     [history, setHistory] = useState([]),
-    [inventory, setInventory] = useState([]),
     [found, setFound] = useState(storedParts),
     [latest, setLatest] = useState(null);
   const fail = (e) => setToast({ text: e?.message ?? String(e), error: true });
@@ -117,7 +116,6 @@ export default function App() {
   }, [pull]);
   useEffect(() => {
     if (page === "activity") api.history().then(setHistory).catch(fail);
-    if (page === "settings") api.inventory().then(setInventory).catch(fail);
   }, [
     page,
     state.snapshot.message,
@@ -230,7 +228,11 @@ export default function App() {
           board &&
             "The app then controls your motherboard's lights while it runs. Close SignalRGB and OpenRGB, and don't use the lighting page of the board maker's own app.",
           gpu &&
-            "The app also controls your graphics card's light while it runs. It only changes the color and saves nothing to the card.",
+            `The app also controls your graphics card's light while it runs. ${
+              parts.gpu?.effects?.length
+                ? "The card keeps each new look in its own memory, so the app only sends one when you change it."
+                : "It only changes the color and saves nothing to the card."
+            }`,
           others &&
             "The app then sends colors live to your other keyboards, mice and headsets. It saves nothing on them. Support for most models is new, so if one misbehaves, turn this off and replug it.",
         ]
@@ -342,7 +344,6 @@ export default function App() {
       className={css.app}
       style={{ "--light": dark ? "#4a4a48" : glow("#" + config.color) }}
     >
-      {desktop && <TitleBar />}
       <div className={css.shell}>
         {mobile && (
           <button
@@ -352,7 +353,7 @@ export default function App() {
           />
         )}
         <aside className={`${css.sidebar} ${mobile ? css.sidebarOpen : ""}`}>
-          <div className={css.logo}>
+          <div className={css.logo} data-tauri-drag-region>
             <Logo />
             <strong>Peripheral Hub</strong>
           </div>
@@ -382,7 +383,12 @@ export default function App() {
           </div>
         </aside>
         <main className={css.main}>
-          <header className={css.topbar}>
+          {desktop && <WindowButtons />}
+          <header
+            className={css.topbar}
+            data-desktop={desktop || undefined}
+            data-tauri-drag-region
+          >
             <ActionIcon
               className={css.mobileMenu}
               onClick={() => setMobile(!mobile)}
@@ -390,7 +396,7 @@ export default function App() {
             >
               <Menu size={18} />
             </ActionIcon>
-            <h1>
+            <h1 data-tauri-drag-region>
               {
                 [...pages, settings, ...devices].find((p) => p.id === page)
                   ?.name
@@ -505,7 +511,6 @@ export default function App() {
                 <SettingsPage
                   config={config}
                   save={save}
-                  inventory={inventory}
                   call={call}
                   restore={restore}
                   update={update}

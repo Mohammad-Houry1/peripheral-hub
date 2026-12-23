@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActionIcon, Button, NumberInput, Stack, Table } from "@mantine/core";
+import { ActionIcon, Button, NumberInput, Stack } from "@mantine/core";
 import { Download } from "lucide-react";
 import { version } from "../../../package.json";
 import { api } from "../../api";
@@ -9,13 +9,12 @@ import SectionTitle from "../../components/SectionTitle";
 import SwitchRow from "../../components/SwitchRow";
 import { same } from "../../sent";
 import BackupPanel from "./components/BackupPanel";
+import ReportPanel from "./components/ReportPanel";
 import ShortcutsPanel from "./components/ShortcutsPanel";
-import css from "./SettingsPage.module.css";
 
 export default function SettingsPage({
   config,
   save,
-  inventory,
   call,
   restore,
   update,
@@ -165,49 +164,7 @@ export default function SettingsPage({
       </Panel>
       <ShortcutsPanel config={config} save={save} />
       <BackupPanel call={call} restore={restore} />
-      <Panel>
-        <SectionTitle
-          title="Hardware diagnostics"
-          description="Exact device IDs and HID report details; no serial numbers."
-        />
-        <div className={css.historyTable}>
-          <Table>
-            <Table.Thead>
-              <Table.Tr>
-                {[
-                  "VID",
-                  "PID",
-                  "Interface",
-                  "Usage page",
-                  "Input",
-                  "Output",
-                  "Feature",
-                ].map((x) => (
-                  <Table.Th key={x}>{x}</Table.Th>
-                ))}
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {Array.isArray(inventory) &&
-                inventory.map((d, i) => (
-                  <Table.Tr key={i}>
-                    {[
-                      d.vid,
-                      d.pid,
-                      d.interface,
-                      d.usage_page,
-                      d.input_report_length,
-                      d.output_report_length,
-                      d.feature_report_length,
-                    ].map((v, j) => (
-                      <Table.Td key={j}>{v ?? "—"}</Table.Td>
-                    ))}
-                  </Table.Tr>
-                ))}
-            </Table.Tbody>
-          </Table>
-        </div>
-      </Panel>
+      <ReportPanel call={call} />
     </Stack>
   );
 }

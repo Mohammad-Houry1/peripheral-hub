@@ -1,4 +1,5 @@
 .app {
+  --header: 60px;
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -15,7 +16,7 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 18px 12px 16px;
+  padding: 12px 12px 16px;
   background: var(--bg);
   border-right: 1px solid var(--line);
   z-index: 20;
@@ -30,6 +31,10 @@
 .logo strong {
   font-weight: 600;
   line-height: 1.25;
+}
+/* Dragging the logo moves the window too. */
+.logo > * {
+  pointer-events: none;
 }
 .navGroup,
 .sideBottom {
@@ -85,10 +90,10 @@
   margin-top: auto;
 }
 .main {
+  position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
 }
 /* The title and the content share one column, centered in a wide window. */
 .topbar,
@@ -96,15 +101,16 @@
   padding-inline: max(24px, calc((100% - 1080px) / 2));
 }
 .topbar {
-  height: 72px;
+  height: var(--header);
   flex: none;
-  position: sticky;
-  top: 0;
-  z-index: 10;
   display: flex;
   align-items: center;
   gap: 16px;
   background: var(--bg);
+}
+/* Room for the window buttons in the corner. */
+.topbar[data-desktop] {
+  padding-right: max(154px, calc((100% - 1080px) / 2));
 }
 .topbar h1 {
   flex: 1;
@@ -113,11 +119,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@media (max-width: 1000px) {
+  .topbar h1 {
+    font-size: 22px;
+  }
+}
 .mobileMenu {
   display: none !important;
 }
 .content {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding-block: 8px 32px;
 }
 .modalText {

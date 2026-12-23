@@ -43,7 +43,11 @@ const models = {
 // Devices without a page of their own, while the app lights them or not.
 const demoDevices = (on) => [
   { name: "Corsair M65 RGB ULTRA", leds: 3, status: on ? "On" : "Off" },
-  { name: "Razer BlackWidow V3", leds: 132, status: on ? "On" : "Off" },
+  {
+    name: "ASUS ROG Strix Scope",
+    leds: 108,
+    status: on ? "On. Armoury Crate is running: don't use its RGB page" : "Off",
+  },
   {
     name: "SteelSeries Rival 3",
     leds: 4,
@@ -210,33 +214,20 @@ export const api = {
               })),
             ),
         ),
-  inventory: () =>
+  report: () =>
     desktop
-      ? invoke("hardware_inventory")
-      : Promise.resolve([
-          {
-            vid: "258A",
-            pid: "2023",
-            interface: 2,
-            usage_page: "FF01",
-            feature_report_length: 65,
-          },
-          {
-            vid: "1532",
-            pid: "0552",
-            interface: 3,
-            usage_page: "FF00",
-            input_report_length: 64,
-            output_report_length: 64,
-          },
-          {
-            vid: "03F0",
-            pid: "098F",
-            interface: 2,
-            usage_page: "FF13",
-            output_report_length: 65,
-          },
-        ]),
+      ? invoke("hardware_report")
+      : Promise.resolve(`Peripheral Hub ${version}, browser preview
+
+Motherboard: Gigabyte Technology Co., Ltd. Z890 EAGLE WIFI7 PLUS: Gigabyte Z890 EAGLE WIFI7 PLUS
+
+Graphics cards
+NVIDIA GeForce RTX 3070, 10DE:2484, 1458:404E: Gigabyte RTX 3070 Eagle OC
+
+USB devices
+258A:2023 Model D Wireless: Glorious Model D Wireless
+  interface 2, page FFFF, usage 0000, sizes 0/0/65
+`),
   test: () =>
     desktop
       ? invoke("test_notification")

@@ -16,6 +16,8 @@ enum How {
 }
 struct Lit {
     name: String,
+    /// Tells two of the same model apart.
+    unit: String,
     how: How,
     leds: Vec<f64>,
     shown: Vec<[u8; 3]>,
@@ -55,9 +57,7 @@ fn new_firmware(text: &[u8]) -> bool {
     numbers >= vec![1, 19, 7]
 }
 impl Lit {
-    fn open(api: &HidApi, d: &Device) -> Option<Self> {
-        let mut lamp = d.light?;
-        let dev = open_place(api, &d.usb, lamp.place())?;
+    fn start(d: &Device, mut lamp: Lamp, (unit, dev): (String, HidDevice)) -> Option<Self> {
         let ask = |question: &Packet| {
             drain(&dev);
             let Packet::Write(p) = question else {
@@ -98,10 +98,18 @@ impl Lit {
                     lamp = lamp.newer();
                 }
             }
+            _ if lamp.with_layout(0).is_some() => {
+                let (question, at) = Lamp::LAYOUT_QUESTION;
+                let mut p = vec![0; 65];
+                p[..3].copy_from_slice(&question);
+                let layout = ask(&Packet::Write(p)).get(at).copied();
+                lamp = lamp.with_layout(layout.unwrap_or(0)).unwrap_or(lamp);
+            }
             _ => {}
         }
         send(&dev, &lamp.start()).then(|| Self {
             name: format!("{} {}", d.brand, d.name),
+            unit,
             leds: lamp.leds(),
             how: How::Listed(dev, lamp, mode),
             shown: vec![],
@@ -192,10 +200,14 @@ pub fn device_lights(
                 here = found(a);
                 if c.devices_rgb {
                     for d in &here {
+                        let Some(lamp) = d.light.filter(|_| busy(&d.brand).is_none()) else {
+                            continue;
+                        };
                         let name = format!("{} {}", d.brand, d.name);
-                        if busy(&d.brand).is_none() && !open.iter().any(|l| l.name == name) {
-                            open.extend(Lit::open(a, d));
-                        }
+                        let same = open.iter().filter(|l| l.name == name);
+                        let have: Vec<_> = same.map(|l| l.unit.clone()).collect();
+                        let new = open_units(a, &d.usb, lamp.place(), &have);
+                        open.extend(new.into_iter().filter_map(|dev| Lit::start(d, lamp, dev)));
                     }
                 }
                 // Asking takes a while when one sleeps, so not at every scan.
@@ -206,12 +218,13 @@ pub fn device_lights(
                     next_logitech = now + Duration::from_secs(60);
                     for d in logitech(a, false) {
                         let name = format!("Logitech {}", d.name);
-                        if open.iter().any(|l| l.name == name) {
+                        if open.iter().any(|l| l.unit == d.unit) {
                             continue;
                         }
                         if let Some(glow) = d.lights() {
                             open.push(Lit {
                                 name,
+                                unit: d.unit.clone(),
                                 leds: glow.leds(),
                                 how: How::Logitech(d, glow),
                                 shown: vec![],
@@ -240,11 +253,12 @@ pub fn device_lights(
             })
             .collect();
         for l in &open {
+            let brand = l.name.split(' ').next().unwrap_or_default();
             list.retain(|d| d.name != l.name);
             list.push(DeviceLight {
                 name: l.name.clone(),
                 leds: l.leds.len(),
-                status: "On".into(),
+                status: light_status(true, true, None, control_center(brand, &processes)),
             });
         }
         list.sort_by(|a, b| a.name.cmp(&b.name));

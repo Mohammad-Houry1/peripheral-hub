@@ -259,12 +259,13 @@ fn battery_history() -> Vec<Sample> {
     }
     history
 }
-#[tauri::command]
-fn hardware_inventory() -> serde_json::Value {
-    fs::read(model::root().join("hardware-inventory.json"))
-        .ok()
-        .and_then(|x| serde_json::from_slice(&x).ok())
-        .unwrap_or(serde_json::json!([]))
+/// Off the main thread, because it looks through every USB device.
+#[tauri::command(async)]
+fn hardware_report(hub: State<'_, Hub>) -> String {
+    let now = hub.data.lock().unwrap_or_else(|e| e.into_inner());
+    let snapshot = now.snapshot.clone();
+    drop(now);
+    crate::report::text(&snapshot)
 }
 #[tauri::command]
 fn test_notification(app: AppHandle, hub: State<'_, Hub>) {
@@ -593,7 +594,7 @@ pub fn run() -> tauri::Result<()> {
             save_keyboard,
             set_headset_standby,
             battery_history,
-            hardware_inventory,
+            hardware_report,
             test_notification,
             open_page,
             save_backup,
