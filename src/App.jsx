@@ -47,6 +47,7 @@ import SettingsPage from "./pages/Settings/SettingsPage";
 import { isAlert } from "./readings";
 import { same, toList, toMap } from "./sent";
 import { latestVersion, newer } from "./updates";
+import useDraft from "./useDraft";
 import css from "./App.module.css";
 
 const pages = [
@@ -91,8 +92,10 @@ export default function App() {
     // The memory, if the app knows lights of its maker.
     [memory, setMemory] = useState(null),
     [latest, setLatest] = useState(null),
-    // Counts the headset's answers. Its page then stops showing what was asked for.
+    // Counts up when the headset has answered. Its page then stops showing what was asked for.
     [answers, setAnswers] = useState(0);
+  // How many of the headset's answers are still to come.
+  const waiting = useRef(0);
   const fail = (e) => setToast({ text: e?.message ?? String(e), error: true });
   const clearError = () => setToast((t) => (t?.error ? null : t));
   const pull = useCallback(async () => {
@@ -112,10 +115,11 @@ export default function App() {
   useEffect(() => {
     pull();
     const stop = api.subscribe(pull, (r) => {
-      // An Undo offer stays; this result is in Activity too.
-      setToast((t) => (t?.undo ? t : r));
-      if (r.title === "Headset settings")
-        pull().then(() => setAnswers((n) => n + 1));
+      // An Undo offer stays, and so does an error when others went well. All are in Activity too.
+      setToast((t) => (t?.undo || (t?.error && !r.error) ? t : r));
+      if (r.title !== "Headset settings") return;
+      waiting.current -= 1;
+      if (waiting.current <= 0) pull().then(() => setAnswers((n) => n + 1));
     });
     return stop;
   }, [pull]);
@@ -242,12 +246,7 @@ export default function App() {
       });
     else doSave();
   };
-  // Cancelling also resets controls that already show the change.
-  const cancel = () => {
-    setConfirm(null);
-    setAnswers((n) => n + 1);
-    setState((s) => ({ ...s, config: { ...s.config } }));
-  };
+  const light = useDraft(state.config, save);
   // Saves mouse settings, which also sends them. `all` sends the unchanged ones too.
   // Asks before the first write only.
   const write = (values, all) => {
@@ -277,15 +276,43 @@ export default function App() {
         call(() => persist(() => settings, true), "Backup restored"),
     });
   // Asks before the first one only.
-  const setHeadset = (setting, value) => {
+  // `changes` lists each setting with its value.
+  const setHeadset = (changes) => {
     const run = () =>
-      send(() => api.headsetSet(setting, value), "Sending to the headset…");
+      send(async () => {
+        waiting.current = changes.length;
+        for (const [setting, value] of changes)
+          await api.headsetSet(setting, value);
+      }, "Sending to the headset…");
     if (localStorage.getItem("headsetWrites")) return run();
     setConfirm({
       title: "Change settings on the headset?",
       body: "The headset has to be on, and keeps what you set. Its sound may cut out for a moment. Support for most models is new and most can't confirm a change, so check that it took effect. You won't be asked again.",
       action: () => {
         localStorage.setItem("headsetWrites", "ok");
+        run();
+      },
+    });
+  };
+  // `done` gets what is set then, or null if it wasn't taken.
+  const tune = (keyboard, change, done) => {
+    const what = keyboard ? "keyboard" : "mouse";
+    const run = () =>
+      call(async () => {
+        setToast({ text: `Sending to the ${what}…`, pending: true });
+        try {
+          done(await api.tune(keyboard, change));
+        } catch (e) {
+          done(null);
+          throw e;
+        }
+      }, "Settings sent");
+    if (localStorage.getItem("tuneWrites")) return run();
+    setConfirm({
+      title: `Change settings on the ${what}?`,
+      body: `The ${what} keeps what you set, also on other PCs. Support for most models is new, so check that it took effect. You won't be asked again.`,
+      action: () => {
+        localStorage.setItem("tuneWrites", "ok");
         run();
       },
     });
@@ -486,12 +513,15 @@ export default function App() {
                   write={write}
                   saveToKeyboard={saveToKeyboard}
                   setHeadset={setHeadset}
+                  tune={tune}
                   answers={answers}
+                  light={light}
                   call={call}
                 />
               )}
               {page === "lighting" && (
                 <LightingPage
+                  light={light}
                   config={config}
                   save={save}
                   write={write}
@@ -577,7 +607,7 @@ export default function App() {
         )}
         <Modal
           opened={!!confirm}
-          onClose={cancel}
+          onClose={() => setConfirm(null)}
           title={confirm?.title}
           centered
           size="md"
@@ -585,7 +615,7 @@ export default function App() {
           <Stack>
             <p className={css.modalText}>{confirm?.body}</p>
             <Group justify="flex-end" gap="xs">
-              <Button variant="default" onClick={cancel}>
+              <Button variant="default" onClick={() => setConfirm(null)}>
                 Cancel
               </Button>
               <Button

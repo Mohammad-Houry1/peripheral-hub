@@ -55,6 +55,15 @@ pub fn shark_v3(register: u8, data: &[u8]) -> Packet {
 pub fn check(p: &[u8]) -> u8 {
     p[..62].iter().fold(0, |a, b| a ^ b)
 }
+/// A band of the Cloud Alpha S for one ear: a peak that is as wide as the band, in half decibels.
+pub fn alpha_s_band(ear: u8, band: u8, hz: u16, half: i16) -> Packet {
+    // Numbers with 23 bits after the point.
+    let gain = ((half as i32) << 22).to_le_bytes();
+    let numbers = [band as i32, 0, hz as i32, 1 << 23].map(i32::to_le_bytes);
+    let head = [6, 0, 0x0d, 0, 0x41, 0, 4 + ear, 0x30, 0x2b, 0xae];
+    let p = [&head[..], &numbers.concat(), &gain].concat();
+    Poll(padded(&p, 62), 6)
+}
 /// Sony's INZONE headsets: reads a value, or sets it if there's data.
 pub fn inzone(event: u8, data: &[u8]) -> Packet {
     let n = data.len() as u8;

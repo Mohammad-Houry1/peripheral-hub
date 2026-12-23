@@ -1,5 +1,5 @@
 import { Mouse, Keyboard, Headphones } from "lucide-react";
-import { defaultZone, profileOf } from "./lighting";
+import { defaultZone, profileOf, sharedLook, withShared } from "./lighting";
 
 import headset from "./assets/headset.svg?raw";
 import keyboard from "./assets/keyboard.svg?raw";
@@ -78,6 +78,9 @@ export const defaultConfig = {
   ...defaults,
   profiles: [{ name: "Main", ...profileOf(defaults) }],
 };
+// The settings with the shared look back at its defaults.
+export const withDefaultLook = (config) =>
+  withShared(config, sharedLook(defaultConfig));
 // ANSI Alloy Origins Core as [label, LED value, width in key units, screen-reader name]; a bare number is a gap.
 // LED values follow OpenRGB's hyperx_core_default_values.
 export const keyboardRows = [

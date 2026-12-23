@@ -4,7 +4,7 @@
 
 [← All supported hardware](README.md)
 
-[Audeze](#audeze) (2) · [Corsair](#corsair) (9) · [HyperX](#hyperx) (12) · [Logitech](#logitech) (13) · [Razer](#razer) (18) · [Sony](#sony) (2) · [SteelSeries](#steelseries) (22)
+[Audeze](#audeze) (2) · [Corsair](#corsair) (9) · [HyperX](#hyperx) (12) · [Logitech](#logitech) (13) · [Razer](#razer) (19) · [Sony](#sony) (2) · [SteelSeries](#steelseries) (22)
 
 ✅ means someone has tried it on the real thing. The others use commands known from public research on that exact model, but nobody has confirmed them with this app yet. If you have one, please [say how it went](https://github.com/Mohammad-Houry1/peripheral-hub/issues).
 
@@ -12,7 +12,7 @@ The app shows only the settings in the last column, on the headset's own page. "
 
 Noise cancelling can only be changed on models with a known command for it. The Arctis Nova Pro Wireless has noise cancelling too, but only its own button is known to change it. For the Arctis Nova 3P, Nova 5 and new-firmware Nova 7, public sources disagree on how to set the equalizer, so the app leaves it alone.
 
-Not every setting of these headsets is publicly known, so the maker's app may still offer more. The **Razer BlackShark V3** shows no battery level, because asking for it can cut its wireless connection.
+Not every setting of these headsets is publicly known, so the maker's app may still offer more. The **Razer BlackShark V3** only shows its battery level once the headset sends it, because asking for it can cut its wireless connection. The **HyperX Cloud Alpha S** plays its equalizer only with 7.1 on and forgets it when unplugged. Own voice on the **Corsair HS80 RGB** and everything on the **Razer Kraken V3 Pro** depend on what Windows shows of them, and the app hides what it can't find.
 
 With their own page of settings: **Razer Barracuda X** (battery, volume, sounds and equalizer).
 
@@ -29,9 +29,9 @@ With their own page of settings: **Razer Barracuda X** (battery, volume, sounds 
 | --- | --- | --- | --- |
 | HS70 PRO Wireless | – | Yes | own voice |
 | HS70 Wireless | – | Yes | own voice |
-| HS80 MAX WIRELESS | – | Yes | auto power-off |
-| HS80 RGB WIRELESS | – | Yes | auto power-off |
-| VIRTUOSO MAX WIRELESS | – | Yes | auto power-off |
+| HS80 MAX WIRELESS | – | Yes | own voice, auto power-off |
+| HS80 RGB WIRELESS | – | Yes | own voice, auto power-off |
+| VIRTUOSO MAX WIRELESS | – | Yes | own voice, auto power-off |
 | VIRTUOSO RGB WIRELESS SE | – | Yes | auto power-off |
 | VIRTUOSO RGB WIRELESS XT | – | Yes | own voice, auto power-off |
 | VOID Wireless series | – | Yes | own voice |
@@ -42,7 +42,7 @@ With their own page of settings: **Razer Barracuda X** (battery, volume, sounds 
 | Model | Lights | Battery | Settings |
 | --- | --- | --- | --- |
 | Cloud Alpha 2 Wireless | – | Yes | own voice, built-in sounds |
-| Cloud Alpha S | – | – | own voice |
+| Cloud Alpha S | – | – | own voice, equalizer |
 | Cloud Alpha Wireless | – | Yes | own voice, voice prompts, auto power-off |
 | Cloud Flight | – | Yes | – |
 | Cloud Flight S | – | Yes | own voice |
@@ -61,7 +61,7 @@ Logitech devices tell the app what they are and what they can do, so models that
 | Model | Lights | Battery | Settings |
 | --- | --- | --- | --- |
 | ASTRO A50 (Gen 5) | – | Yes | own voice, microphone noise reduction, equalizer |
-| G PRO X 2 LIGHTSPEED | – | Yes | own voice, auto power-off |
+| G PRO X 2 LIGHTSPEED | – | Yes | own voice, equalizer, auto power-off |
 | G PRO X 3 LIGHTSPEED | – | Yes | own voice, equalizer, voice prompts, auto power-off |
 | G Pro X Wireless | – | Yes | The headset says which |
 | G325 LIGHTSPEED | – | Yes | own voice, microphone noise reduction, equalizer, volume limiter, auto power-off |
@@ -80,8 +80,8 @@ Logitech devices tell the app what they are and what they can do, so models that
 | --- | --- | --- | --- |
 | Barracuda X ✅ | – | Yes | built-in sounds, equalizer, do not disturb, auto power-off |
 | BlackShark V2 Pro | – | Yes | own voice, built-in sounds, equalizer, do not disturb, auto power-off |
-| BlackShark V3 | – | – | own voice, voice prompts, auto power-off |
-| BlackShark V3 Pro | – | Yes | noise cancelling and transparency, noise cancelling strength, own voice, voice prompts, auto power-off |
+| BlackShark V3 | – | Yes | own voice, equalizer, voice prompts, auto power-off |
+| BlackShark V3 Pro | – | Yes | noise cancelling and transparency, noise cancelling strength, own voice, equalizer, voice prompts, auto power-off |
 | Kraken 7.1 Chroma | Yes | – | – |
 | Kraken 7.1 V2 | Yes | – | – |
 | Kraken Kitty Black Edition V2 | Yes | – | – |
@@ -92,6 +92,7 @@ Logitech devices tell the app what they are and what they can do, so models that
 | Kraken Ultimate | Yes | – | – |
 | Kraken V3 | Yes | – | – |
 | Kraken V3 HyperSense | Yes | – | – |
+| Kraken V3 Pro | – | Yes | own voice, auto power-off |
 | Kraken V3 X | Yes | – | – |
 | Kraken V4 | Yes | – | – |
 | Kraken V4 (wireless) | Yes | – | – |
@@ -102,7 +103,7 @@ Logitech devices tell the app what they are and what they can do, so models that
 | Model | Lights | Battery | Settings |
 | --- | --- | --- | --- |
 | INZONE H5 | – | Yes | – |
-| INZONE H9 II | – | Yes | noise cancelling and transparency, transparency level, Bluetooth at start, voice prompts, auto power-off |
+| INZONE H9 II | – | Yes | noise cancelling and transparency, transparency level, own voice, Bluetooth at start, voice prompts, auto power-off |
 
 ## SteelSeries
 

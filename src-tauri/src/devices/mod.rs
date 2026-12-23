@@ -7,18 +7,23 @@ mod headset;
 pub mod hid;
 mod history;
 mod keyboard;
+mod kraken;
 mod lights;
 mod logitech;
 mod mouse;
+mod onboard;
 pub mod royuan;
 mod sound;
+mod sound_card;
+mod tune;
 use crate::{
-    audio::Setting,
+    audio::{Audio, Setting},
     gpu::{main_card, Effect, Light, Look},
     hardware::{self, Device, HEADSETS, KEYBOARDS, MICE},
     model::*,
     peripherals::{key_x, royuan, spread, Battery, Corsair, Lamp, Level, Packet, Start, ANY, OWN},
     protocol::*,
+    tuning::{Change, Tuning},
 };
 pub use effects::{led_colors, zone_play};
 use hidapi::{DeviceInfo, HidApi, HidDevice};
@@ -37,7 +42,7 @@ use windows_sys::Win32::{
 };
 use {
     battery::*, board::*, centurion::*, effects::*, headset::*, hid::*, history::*, keyboard::*,
-    lights::*, logitech::*, mouse::*, sound::*,
+    kraken::*, lights::*, logitech::*, mouse::*, sound::*, sound_card::*, tune::*,
 };
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -68,6 +73,8 @@ pub enum Command {
     KeyboardSave(u8, [u8; 5]),
     /// A setting of the headset, as its Control says.
     HeadsetSet(Setting, Vec<i16>),
+    /// Reads the settings of the mouse, or of the keyboard if true, after changing some.
+    Tune(bool, Option<Change>, Sender<Result<Tuning, String>>),
     Refresh,
     Exit,
 }
@@ -332,6 +339,7 @@ fn monitor(
     };
     let mut api = HidApi::new().ok();
     let mut hs: Option<Headset> = None;
+    let mut listener = Listener::default();
     // What the mouse already has, so a restart doesn't send it all again.
     let sent = root.join("mouse.json");
     let mut sync = MouseSync {
@@ -343,6 +351,11 @@ fn monitor(
     };
     let heard_file = root.join("headset.json");
     let mut heard: Heard = fs::read(&heard_file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let kept_file = root.join("tuning.json");
+    let mut kept: Kept = fs::read(&kept_file)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
@@ -402,6 +415,18 @@ fn monitor(
                 let _ = tx.send(Event::Snapshot(snapshot.clone()));
                 let result = result.map(|()| "Sent to the headset.".into());
                 reply(&tx, &mut snapshot, "Headset settings", result);
+            }
+            Ok(Command::Tune(keys, change, answer)) => {
+                let shown = if keys { &keyboard } else { &mouse };
+                let result = match (refreshed(&mut api), shown) {
+                    (Some(a), Some(m)) => tune(a, &processes, m, change.as_ref(), &mut kept),
+                    _ => Err("It isn't available.".into()),
+                };
+                if change.is_some() {
+                    let file = serde_json::to_vec(&kept).unwrap_or_default();
+                    let _ = write_atomic(&kept_file, &file);
+                }
+                let _ = answer.send(result);
             }
             Ok(command @ (Command::Settings(_) | Command::MouseResend)) => {
                 match command {
@@ -501,6 +526,7 @@ fn monitor(
                                 "Receiver present • vendor HID unavailable".into()
                         }
                     }
+                    listener.follow(a);
                     if let Some(d) = own {
                         snapshot.headset.controls = controls(d);
                         heard.fill(&d.name, &mut snapshot.headset.controls);
@@ -513,6 +539,8 @@ fn monitor(
             }
             next_scan = t + Duration::from_secs(c.interval);
         }
+        listener.listen();
+        listener.fill(headset.as_ref(), &mut snapshot.headset);
         if let Some(h) = hs.as_mut() {
             if !h.passive() {
                 hs = None;

@@ -63,6 +63,8 @@ pub enum Audio {
     Cloud3s,
     Void,
     Virtuoso,
+    /// Like the Virtuoso, but its own voice is up to devices/sound_card.rs.
+    Hs80,
     /// The Cloud III Wireless.
     Cloud3,
     CloudCore,
@@ -75,6 +77,8 @@ pub enum Audio {
     VoidV2,
     /// Driven by devices/headset.rs.
     Barracuda,
+    /// Driven by devices/kraken.rs.
+    KrakenV3Pro,
     SharkV2,
     SharkV3,
     SharkV3Pro,
@@ -98,6 +102,8 @@ pub struct Control {
     pub bands: Vec<u16>,
     /// Empty while unknown; for the equalizer one of each band.
     pub value: Vec<i16>,
+    /// What else there is to know about it on this model.
+    pub note: &'static str,
 }
 impl Control {
     pub fn takes(&self, value: &[i16]) -> bool {
@@ -157,6 +163,15 @@ pub fn logitech_bands(value: &[i16]) -> Vec<u8> {
     });
     bands.collect()
 }
+/// A band of the BlackShark V3, in whole decibels with the sign in front.
+fn shark_v3_gain(half: i16) -> u8 {
+    let gain = (half / 2).unsigned_abs() as u8;
+    if half < 0 {
+        0x80 | gain
+    } else {
+        gain
+    }
+}
 /// The sound that uses the bands the app sets, on Razer's.
 pub const CUSTOM: i16 = 255;
 impl Audio {
@@ -175,12 +190,13 @@ impl Audio {
             (GProX2, Sidetone) => 100,
             (G522 | G325, Sidetone) => 9,
             (AstroA50, Sidetone) => 6,
-            (SharkV2 | VoidV2 | Maxwell, Sidetone) => 10,
+            (SharkV2 | VoidV2 | Inzone | Maxwell, Sidetone) => 10,
             (SharkV3Pro, NoiseLevel) => 4,
             (Maxwell, Preset) => 10,
             (Arctis1 | Arctis7, Sidetone) => 18,
             (ArctisPro, Sidetone) => 9,
-            (Arctis9 | Nova3p | Nova5 | NovaElite | Void | Virtuoso, Sidetone) => 10,
+            (Arctis9 | Nova3p | Nova5 | NovaElite | Void | Virtuoso | Hs80, Sidetone) => 10,
+            (KrakenV3Pro, Sidetone) => 5,
             (Nova3p | Nova5, Mic) => 15,
             (Arctis7Plus | Nova4 | Nova7 | Nova7Gen2, Mic) => 7,
             (GameBuds, Transparency) => 3,
@@ -195,12 +211,15 @@ impl Audio {
         let options = match (self, id) {
             (Arctis7Plus | Nova4 | Cloud3s, Eq) => (-24..=24).collect(),
             (Barracuda | SharkV2, Eq) => (-10..=10).step_by(2).collect(),
+            (SharkV3 | SharkV3Pro, Eq) => (-12..=12).step_by(2).collect(),
+            (CloudAlphaS, Eq) => (-18..=18).collect(),
+            (GProX2, Eq) => (-24..=24).step_by(2).collect(),
             (G522 | G325 | AstroA50, Eq) => (-12..=12).collect(),
             (_, Eq) => (-20..=20).collect(),
             (Barracuda, Preset) => vec![0, 7, 8, 9, CUSTOM],
             (SharkV2, Preset) => vec![7, 8, 9, CUSTOM],
             (Barracuda, Off) => vec![0, 5, 15, 30, 45, 60],
-            (SharkV2 | SharkV3 | SharkV3Pro, Off) => vec![0, 15, 30, 45, 60],
+            (SharkV2 | SharkV3 | SharkV3Pro | KrakenV3Pro, Off) => vec![0, 15, 30, 45, 60],
             (Cloud3 | CloudCore, Off) => vec![0, 10, 20, 30],
             (Kingston, Off) => vec![0, 5, 10, 15, 20, 30],
             (Inzone, Off) => vec![0, 5, 15, 30, 60, 180],
@@ -233,13 +252,28 @@ impl Audio {
                 _ => vec![],
             },
             bands: match (self, id) {
-                (Barracuda | SharkV2, Eq) => RAZER_BANDS.into(),
+                (Barracuda | SharkV2 | SharkV3 | SharkV3Pro, Eq) => RAZER_BANDS.into(),
                 (G522 | G325 | AstroA50, Eq) => LOGITECH_BANDS.into(),
+                (GProX2, Eq) => vec![80, 240, 750, 2200, 6600],
                 (_, Eq) => BANDS.into(),
                 _ => vec![],
             },
             value: vec![],
+            note: match (self, id) {
+                (CloudAlphaS, Eq) => {
+                    "Only heard while 7.1 is on. The headset forgets it when it's unplugged or 7.1 is turned on again, so apply it again then."
+                }
+                (SharkV3 | SharkV3Pro, Eq) => {
+                    "Replaces the curve of the headset's sound that's on now, also for its own button."
+                }
+                (VoidV2, Sidetone) => "Turns noise cancelling off, on headsets that have it.",
+                _ => "",
+            },
         }
+    }
+    /// Whether its sound card in Windows sets this.
+    pub fn by_sound_card(self, s: Setting) -> bool {
+        (self, s) == (Hs80, Sidetone)
     }
     /// Whether devices/centurion.rs drives it.
     pub fn centurion(self) -> bool {
@@ -257,7 +291,7 @@ impl Audio {
             Cloud2 => (-1, 0xff90),
             Cloud3s => (3, 0x01c0),
             Void => (0, 0xff00),
-            Virtuoso | VoidV2 => (-1, 0xff42),
+            Virtuoso | Hs80 | VoidV2 => (-1, 0xff42),
             Cloud3 | CloudCore => (3, OWN),
             CloudWired => (-1, 0x01c0),
             CloudAlpha2 => (-1, 0xff13),
@@ -300,7 +334,7 @@ impl Audio {
             NovaElite => &[1, 9],
             ArctisPro => &[0, 9, 0xaa],
             CloudAlpha | Cloud2 | Cloud3 | CloudCore | CloudWired | Cloud3s | Void | VoidV2
-            | Virtuoso => &[],
+            | Virtuoso | Hs80 => &[],
             _ => &[0, 9],
         };
         if !save.is_empty() {
@@ -370,12 +404,14 @@ impl Audio {
                 let level = 200 + (n as u16 * 55 / 10) as u8;
                 vec![vec![0xff, 11, 0, 0xff, 4, 14, 0xff, 5, 1, 4, 0, level]]
             }
-            (Virtuoso | VoidV2, _) => {
+            (Hs80, Sidetone) => return None,
+            (Virtuoso | Hs80 | VoidV2, _) => {
                 let write = |property, value: u32| {
                     [&[2, 9, 1, property, 0], &value.to_le_bytes()[..]].concat()
                 };
                 let (switches, amount, value): (&[u8], _, _) = match (self, s) {
-                    (VoidV2, Sidetone) => (&[0xd1, 0x46], 0x47, n as u32 * 100),
+                    // Noise cancelling has to be off for it.
+                    (VoidV2, Sidetone) if n > 0 => (&[0xd1, 0x46], 0x47, n as u32 * 100),
                     (_, Sidetone) => (&[0x46], 0x47, n as u32 * 100),
                     (_, Off) => (&[0x0d], 0x0e, n as u32 * 60_000),
                     _ => return None,
@@ -396,8 +432,8 @@ impl Audio {
             }
             (
                 Arctis9 | CloudAlpha | Cloud2 | Cloud3 | CloudCore | CloudWired | CloudAlpha2
-                | CloudAlphaS | Kingston | Void | Barracuda | SharkV2 | SharkV3 | SharkV3Pro
-                | AstroA50 | GProX2 | G522 | G325 | Inzone | Maxwell,
+                | CloudAlphaS | Kingston | Void | Barracuda | KrakenV3Pro | SharkV2 | SharkV3
+                | SharkV3Pro | AstroA50 | GProX2 | G522 | G325 | Inzone | Maxwell,
                 _,
             ) => return None,
             // SteelSeries' newer headsets share most of their commands.
@@ -499,6 +535,7 @@ impl Audio {
                 )]
             }
             (Inzone, Off) => vec![inzone(0x81, &[n, n])],
+            (Inzone, Sidetone) => vec![inzone(0x23, &[n, 0xff])],
             (Inzone, Voice) => vec![inzone(0x84, &[n])],
             (Inzone, Bluetooth) => vec![inzone(0x63, &[n])],
             (Maxwell, Off) => {
@@ -526,6 +563,14 @@ impl Audio {
         match (self, s) {
             (CloudAlpha2, _) => vec![Write(padded(&[0x60, 2], 64))],
             (CloudAlphaS, _) => vec![alpha_s(9)],
+            // Which of the nine sounds is on. Asked slowly, because too much can drop the V3's link.
+            (SharkV3 | SharkV3Pro, Eq) => {
+                let mut all: Vec<_> = (0..9)
+                    .flat_map(|slot| [Pause(120), shark_v3(0x60, &[slot])])
+                    .collect();
+                all.remove(0);
+                all
+            }
             (SharkV3Pro, Noise | NoiseLevel) => vec![shark_v3(0x12, &[])],
             (Inzone, Noise | Transparency) => vec![inzone(0x41, &[])],
             (Maxwell, Sidetone) => vec![maxwell(&[0x83, 0x2c, 7, 0]), maxwell(&[1, 9, 0x2d, 0])],
@@ -553,6 +598,32 @@ impl Audio {
             }
             (CloudAlphaS, Sidetone) if at(14)? & 1 == n => vec![],
             (CloudAlphaS, Sidetone) => vec![alpha_s(7)],
+            (CloudAlphaS, Eq) if at(12)? & 2 > 0 => {
+                let bands = || (0..).zip(BANDS.into_iter().zip(value));
+                let ear = |ear| bands().map(move |(i, (hz, half))| alpha_s_band(ear, i, hz, *half));
+                ear(0).chain(ear(1)).collect()
+            }
+            (SharkV3 | SharkV3Pro, Eq) if now.len() == 9 => {
+                let mut active = now.iter().filter(|r| r.get(16) == Some(&1));
+                let (Some(on), None) = (active.next(), active.next()) else {
+                    return None;
+                };
+                let slot = *on.get(13)?;
+                let bands = value.iter().map(|half| shark_v3_gain(*half));
+                let curve: Vec<u8> = [slot].into_iter().chain(bands).collect();
+                let Write(end) = shark_v3(0xe1, &[2]) else {
+                    return None;
+                };
+                vec![
+                    shark_v3(0xe1, &[1]),
+                    shark_v3(0x95, &curve),
+                    // It has to end, whatever came of it.
+                    Tell(end),
+                    Pause(50),
+                    shark_v3(0x60, &[slot]),
+                    shark_v3(0x15, &[slot]),
+                ]
+            }
             (SharkV3Pro, Noise) => {
                 let mode = *[0, 80, 1].get(n as usize)?;
                 // Only noise cancelling has levels.
@@ -586,6 +657,27 @@ impl Audio {
             _ => return None,
         })
     }
+    /// Why the headset can't be changed as it is now, if the answers to `first` say so.
+    pub fn refuses(self, s: Setting, now: &[Vec<u8>]) -> Option<&'static str> {
+        let surround = now.first()?.get(12)? & 2 > 0;
+        ((self, s) == (CloudAlphaS, Eq) && !surround)
+            .then_some("Turn on 7.1 with the button on the headset's control box first.")
+    }
+    /// Whether the headset answers each command of this setting, so that `took` can check them.
+    pub fn confirms(self, s: Setting) -> bool {
+        matches!((self, s), (CloudAlphaS | SharkV3 | SharkV3Pro, Eq))
+    }
+    /// Whether the last answers show that it has the value now.
+    pub fn took(self, value: &[i16], answers: &[Vec<u8>]) -> bool {
+        if self == CloudAlphaS {
+            return true;
+        }
+        let [.., slot, bands] = answers else {
+            return false;
+        };
+        let wanted = value.iter().map(|half| shark_v3_gain(*half));
+        slot.get(16) == Some(&1) && bands.iter().skip(14).take(10).copied().eq(wanted)
+    }
     /// Whether this is the answer to what was sent.
     pub fn fits(self, sent: &[u8], got: &[u8]) -> bool {
         let same = |s: usize, g: usize| got.get(g).is_some_and(|b| sent.get(s) == Some(b));
@@ -593,10 +685,20 @@ impl Audio {
         match self {
             Kingston => is(0, 0x0b) && is(2, 0xbb) && same(15, 3),
             CloudAlpha2 => is(0, sent[0] + 1) && same(1, 1),
-            CloudAlphaS => is(0, 6) && is(4, 0x9b) && got[5] & 0x80 > 0,
+            CloudAlphaS => {
+                let done = got.get(5).is_some_and(|b| b & 0x80 > 0);
+                is(0, 6) && same(4, 4) && done && (sent[4] == 0x9b || same(6, 6))
+            }
             SharkV2 => same(10, 12) && is(13, 1),
             SharkV3 | SharkV3Pro => {
-                got.len() == 64 && same(9, 9) && same(10, 10) && is(11, 1) && check(got) == got[62]
+                // Those about one of its sounds name it.
+                let about = !matches!(sent[10], 0x15 | 0x60) || same(13, 13);
+                got.len() == 64
+                    && same(9, 9)
+                    && same(10, 10)
+                    && is(11, 1)
+                    && about
+                    && check(got) == got[62]
             }
             AstroA50 => is(0, 2) && is(1, 0x0c) && same(4, 4) && got[2] > 3,
             Inzone => is(6, 0x96) && is(8, 0x14) && same(9, 9) && same(11, 11) && same(12, 12),
@@ -651,7 +753,9 @@ impl Audio {
                 shark_v3(0x2c, &[]),
                 shark_v3(0x65, &[0]),
             ],
-            Inzone => [0x41, 0x81, 0x84, 0x63].map(|e| inzone(e, &[])).into(),
+            Inzone => [0x41, 0x23, 0x81, 0x84, 0x63]
+                .map(|e| inzone(e, &[]))
+                .into(),
             Maxwell => vec![
                 maxwell(&[1, 9, 0, 0]),
                 maxwell(&[1, 9, 0x20, 0]),
@@ -713,6 +817,7 @@ impl Audio {
             (SharkV3Pro, 0x2c) => &[(13, Off)],
             (SharkV3Pro, 0x65) => &[(14, Voice)],
             (Inzone, 0x41) => &[(13, Noise), (14, Transparency)],
+            (Inzone, 0x23) => &[(13, Sidetone)],
             (Inzone, 0x81) => &[(13, Off)],
             (Inzone, 0x84) => &[(13, Voice)],
             (Inzone, 0x63) => &[(13, Bluetooth)],
@@ -1032,6 +1137,125 @@ mod tests {
         assert_eq!(says(SharkV3Pro, q, &now), [(Noise, 2), (NoiseLevel, 3)]);
     }
     #[test]
+    fn hs80_and_kraken() {
+        // Its own voice is no command, but Windows' own volume.
+        assert!(Hs80.by_sound_card(Sidetone) && !Hs80.by_sound_card(Off));
+        assert!(!Virtuoso.by_sound_card(Sidetone));
+        assert_eq!(Hs80.set(Sidetone, &[3]), None);
+        assert_eq!(Hs80.set(Off, &[30]), Virtuoso.set(Off, &[30]));
+        assert_eq!(Hs80.place(), Virtuoso.place());
+        assert_eq!(Hs80.control(Sidetone).options.len(), 11);
+        assert_eq!(KrakenV3Pro.control(Sidetone).options.len(), 6);
+        assert_eq!(KrakenV3Pro.control(Off).options, [0, 15, 30, 45, 60]);
+        assert_eq!(KrakenV3Pro.set(Off, &[30]), None);
+    }
+    #[test]
+    fn alpha_s_equalizer() {
+        // Nothing else is known to work but 9 dB up and down.
+        let c = CloudAlphaS.control(Eq);
+        assert_eq!((c.options[0], c.options.len(), c.bands[0]), (-18, 37, 32));
+        assert!(c.note.contains("7.1"));
+        let mut curve = [0; 10];
+        (curve[0], curve[9]) = (-6, 3);
+        let mut now = vec![6, 0, 0, 0, 0x9b, 0x80, 0, 0, 0, 0, 0, 0, 2, 0, 0];
+        assert_eq!(start::<11>(&CloudAlphaS.first(Eq))[0][10], 9);
+        let all = CloudAlphaS.change(Eq, &curve, &[now.clone()]).unwrap();
+        // Each has to be fetched, or the box stops listening.
+        assert!(all.iter().all(|p| matches!(p, Poll(b, 6) if b.len() == 62)));
+        let all = start::<31>(&all);
+        // Every band for the left and the right ear.
+        assert_eq!(all.len(), 20);
+        assert_eq!(
+            all[0],
+            [
+                6, 0, 0x0d, 0, 0x41, 0, 4, 0x30, 0x2b, 0xae, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0,
+                0, 0, 0x80, 0, 0, 0, 0x80, 0xfe, 0
+            ]
+        );
+        assert_eq!(all[9][10..22], [9, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x3e, 0, 0]);
+        assert_eq!(all[9][26..30], [0, 0, 0xc0, 0]);
+        assert_eq!((all[10][6], all[10][10]), (5, 0));
+        // It would only be heard with 7.1 on.
+        assert_eq!(CloudAlphaS.refuses(Eq, &[now.clone()]), None);
+        now[12] = 1;
+        assert!(CloudAlphaS
+            .refuses(Eq, &[now.clone()])
+            .unwrap()
+            .contains("7.1"));
+        assert_eq!(CloudAlphaS.change(Eq, &curve, &[now.clone()]), None);
+        assert_eq!(CloudAlphaS.refuses(Sidetone, &[now]), None);
+        // The answer names the command and the ear.
+        assert!(CloudAlphaS.confirms(Eq) && !CloudAlphaS.confirms(Sidetone));
+        let answer = |ear, done| [6, 0, 0, 0, 0x41, done, ear, 0];
+        assert!(CloudAlphaS.fits(&all[0], &answer(4, 0x80)));
+        assert!(!CloudAlphaS.fits(&all[0], &answer(5, 0x80)));
+        assert!(!CloudAlphaS.fits(&all[0], &answer(4, 0)));
+    }
+    #[test]
+    fn blackshark_v3_equalizer() {
+        let answer = |register: u8, data: &[u8]| {
+            let mut r = vec![2, 2, 0x60, 0, 0, 0, 0, 0, 0, 0x80, register, 1];
+            r.push(data.len() as u8);
+            r.extend(data);
+            r.resize(64, 0);
+            r[62] = check(&r);
+            r
+        };
+        let slot = |slot, active| answer(0x60, &[slot, 3, 1, active, 7, 0]);
+        let mut curve = [0; 10];
+        (curve[0], curve[9]) = (-12, 4);
+        for shark in [SharkV3, SharkV3Pro] {
+            // Whole decibels, up to 6.
+            let c = shark.control(Eq);
+            assert_eq!(
+                (c.options[..2].to_vec(), c.options.len()),
+                (vec![-12, -10], 13)
+            );
+            assert_eq!(c.bands[0], 31);
+            assert!(!c.note.is_empty());
+            // Which of its nine sounds is on, asked slowly.
+            let first = shark.first(Eq);
+            let asked = start::<14>(&first);
+            assert_eq!(asked.len(), 9);
+            assert_eq!(asked[8][9..], [0x80, 0x60, 0, 1, 8]);
+            assert_eq!(first.iter().filter(|p| **p == Pause(120)).count(), 8);
+            let mut now: Vec<_> = (0..9).map(|i| slot(i, (i == 5) as u8)).collect();
+            let all = shark.change(Eq, &curve, &now).unwrap();
+            let sent = start::<24>(&all);
+            assert_eq!(sent.len(), 5);
+            assert_eq!(sent[0][10..14], [0xe1, 0, 1, 1]);
+            assert_eq!(
+                sent[1][9..],
+                [0x80, 0x95, 0, 11, 5, 0x86, 0, 0, 0, 0, 0, 0, 0, 0, 2]
+            );
+            // The end is sent whatever it answers.
+            assert_eq!(sent[2][10..14], [0xe1, 0, 1, 2]);
+            assert!(all.iter().any(|p| matches!(p, Tell(b) if b[10] == 0xe1)));
+            // Then both are read back.
+            assert_eq!(sent[3][10..14], [0x60, 0, 1, 5]);
+            assert_eq!(sent[4][10..14], [0x15, 0, 1, 5]);
+            // Nothing is sent unless exactly one is on.
+            assert_eq!(shark.change(Eq, &curve, &now[..8]), None);
+            now[2] = slot(2, 1);
+            assert_eq!(shark.change(Eq, &curve, &now), None);
+            now[2] = slot(2, 0);
+            now[5] = slot(5, 0);
+            assert_eq!(shark.change(Eq, &curve, &now), None);
+
+            assert!(shark.confirms(Eq) && !shark.confirms(Off));
+            let bands = |last| answer(0x15, &[5, 0x86, 0, 0, 0, 0, 0, 0, 0, 0, last]);
+            let ok = |slot, bands| shark.took(&curve, &[vec![], vec![], slot, bands]);
+            assert!(ok(slot(5, 1), bands(2)));
+            assert!(!ok(slot(5, 1), bands(3)) && !ok(slot(5, 0), bands(2)));
+            assert!(!shark.took(&curve, &[]));
+        }
+        // An answer about another of them isn't the one.
+        let Write(ask) = shark_v3(0x60, &[5]) else {
+            panic!()
+        };
+        assert!(SharkV3.fits(&ask, &slot(5, 1)) && !SharkV3.fits(&ask, &slot(4, 1)));
+    }
+    #[test]
     fn a50_void_inzone_and_maxwell() {
         assert_eq!(
             sent(AstroA50, Sidetone, &[3]),
@@ -1062,7 +1286,20 @@ mod tests {
                 [2, 9, 1, 3, 0, 1, 0],
             ]
         );
-        assert_eq!(sent::<6>(VoidV2, Sidetone, &[0])[2], [2, 9, 1, 0xd1, 0, 1]);
+        // Turning it off leaves noise cancelling alone.
+        assert_eq!(
+            sent(VoidV2, Sidetone, &[0]),
+            [
+                [2, 8, 1, 3, 0, 2],
+                [2, 9, 1, 3, 0, 2],
+                [2, 9, 1, 0x46, 0, 1],
+                [2, 9, 1, 3, 0, 1],
+            ]
+        );
+        assert!(VoidV2
+            .control(Sidetone)
+            .note
+            .contains("noise cancelling off"));
         assert_eq!(sent::<6>(VoidV2, Off, &[0]).len(), 4);
 
         let p = sent::<17>(Inzone, Voice, &[1])[0];
@@ -1089,6 +1326,19 @@ mod tests {
         let Write(q) = &q[0] else { panic!() };
         assert!(Inzone.fits(q, &now));
         assert_eq!(says(Inzone, q, &now), [(Noise, 2), (Transparency, 12)]);
+        // From 0 to 10, as measured on this model.
+        let p = sent::<16>(Inzone, Sidetone, &[10])[0];
+        assert_eq!(p[..6], [2, 14, 1, 0, 0xfc, 10]);
+        assert_eq!(p[9..15], [0x23, 2, 0x23, 1, 10, 0xff]);
+        assert_eq!(Inzone.control(Sidetone).options.last(), Some(&10));
+        let asked = Inzone.questions();
+        let q = asked
+            .iter()
+            .find(|q| start::<10>(&[(*q).clone()])[0][9] == 0x23);
+        let Some(Write(q)) = q else { panic!() };
+        now[9..15].copy_from_slice(&[0x23, 0x10, 0x23, 1, 7, 0xff]);
+        assert!(Inzone.fits(q, &now));
+        assert_eq!(says(Inzone, q, &now), [(Sidetone, 7)]);
 
         assert_eq!(
             sent(Maxwell, Preset, &[3]),
@@ -1239,8 +1489,10 @@ mod tests {
                     let known = audio.set(s, &value).is_some()
                         || !audio.first(s).is_empty()
                         || barracuda(s, &value).is_some()
-                        // It has its own test.
-                        || audio.centurion();
+                        // These have their own tests.
+                        || audio.centurion()
+                        || audio == KrakenV3Pro
+                        || audio.by_sound_card(s);
                     assert!(known, "{} {s:?}", d.name);
                 }
                 assert!(!c.takes(&[]) && !c.takes(&[999]), "{} {s:?}", d.name);
@@ -1256,7 +1508,19 @@ mod tests {
         assert_eq!(can("Nova 7P"), (false, false));
         assert_eq!(can("Barracuda"), (false, false));
         assert_eq!(can("VIRTUOSO RGB WIRELESS SE"), (false, false));
-        assert_eq!(can("INZONE H9 II"), (true, false));
+        assert_eq!(can("INZONE H9 II"), (true, true));
         assert_eq!(can("BlackShark V3 Pro"), (true, true));
+        assert_eq!(can("HS80 MAX"), (false, true));
+        assert_eq!(can("HS80 RGB"), (false, true));
+        assert_eq!(can("Kraken V3 Pro"), (false, true));
+        assert_eq!(can("VIRTUOSO MAX"), (false, true));
+        // The ones whose curves are known.
+        let eq = |name: &str| {
+            let d = HEADSETS.iter().find(|d| d.name == name).unwrap();
+            d.can.contains(&Eq)
+        };
+        assert!(eq("Cloud Alpha S") && eq("BlackShark V3") && eq("BlackShark V3 Pro"));
+        assert!(eq("G PRO X 2 LIGHTSPEED"));
+        assert!(!eq("Cloud Flight S") && !eq("Cloud Alpha 2 Wireless"));
     }
 }

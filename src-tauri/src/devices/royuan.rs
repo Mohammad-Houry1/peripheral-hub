@@ -5,7 +5,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 /// 64-byte feature reports, in both directions.
-trait Wire {
+pub trait Wire {
     fn set(&self, p: &[u8]) -> bool;
     fn get(&self) -> Option<Vec<u8>>;
 }
@@ -19,7 +19,7 @@ impl Wire for HidDevice {
         Some(b[1..].to_vec())
     }
 }
-fn ask(w: &impl Wire, question: u8) -> Option<Vec<u8>> {
+pub fn ask(w: &impl Wire, question: u8) -> Option<Vec<u8>> {
     if !w.set(&royuan(&[question])) {
         return None;
     }

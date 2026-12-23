@@ -255,8 +255,7 @@ with sync_playwright() as p:
         assert page.get_by_role("tab").all_inner_texts() == ["Sync", "Mouse", "Other devices"]
         assert page.get_by_role("switch").count() == 1
         page.get_by_role("button", name="Sync all", exact=True).click()
-        page.get_by_role("button", name="Confirm", exact=True).click()
-        page.get_by_text("Everything synced").wait_for(timeout=3000)
+        apply_lights(page, asks=True)
         assert page.get_by_role("button", name="Sync all", exact=True).is_disabled()
 
     def unplugged_hardware_stays():
@@ -283,7 +282,7 @@ with sync_playwright() as p:
         # Devices without a page of their own have lights too, and once on they can be synced.
         assert page.get_by_role("tab").all_inner_texts() == ["Other devices"]
         page.get_by_role("switch", name="Control these lights").dispatch_event("click")
-        page.get_by_role("button", name="Confirm", exact=True).click()
+        apply_lights(page, asks=True)
         page.get_by_role("tab", name="Sync").click(timeout=3000)
         page.get_by_role("switch", name="Sync Corsair M65 RGB ULTRA", exact=True).wait_for(state="attached", timeout=3000)
 
@@ -324,12 +323,11 @@ with sync_playwright() as p:
         go(page, "Lighting")
         page.get_by_role("tab", name="Graphics card").click()
         page.get_by_role("switch", name="Control graphics card lights").dispatch_event("click")
-        page.get_by_role("button", name="Confirm", exact=True).click()
         synced = page.get_by_role("switch", name="Sync Graphics card with keyboard")
         synced.wait_for(state="attached", timeout=3000)
         assert synced.is_checked()
         synced.dispatch_event("click")
-        page.wait_for_timeout(200)
+        apply_lights(page, asks=True)
 
         def seen(profile):
             go(page, "Profiles")
@@ -351,7 +349,7 @@ with sync_playwright() as p:
         # What is plugged in shows before anything is controlled.
         page.get_by_text("ASUS ROG Strix Scope", exact=False).wait_for(timeout=3000)
         page.get_by_role("switch", name="Control these lights").dispatch_event("click")
-        page.get_by_role("button", name="Confirm", exact=True).click()
+        apply_lights(page, asks=True)
         page.get_by_role("button", name="ASUS ROG Strix Scope").click(timeout=3000)
         page.get_by_role("switch", name="Sync ASUS ROG Strix Scope with keyboard").dispatch_event("click")
         page.get_by_role("button", name="ASUS ROG Strix Scope Static").wait_for(timeout=3000)
@@ -362,8 +360,7 @@ with sync_playwright() as p:
         page.get_by_role("tab", name="Sync").click()
         assert not page.get_by_role("switch", name="Sync ASUS ROG Strix Scope", exact=True).is_checked()
         page.get_by_role("button", name="Sync all", exact=True).click()
-        page.get_by_role("button", name="Confirm", exact=True).click()
-        page.get_by_text("Everything synced").wait_for(timeout=3000)
+        apply_lights(page, asks=True)
         assert page.get_by_role("switch", name="Sync ASUS ROG Strix Scope", exact=True).is_checked()
 
     def a_mouse_with_only_lights_and_battery():
@@ -443,8 +440,8 @@ with sync_playwright() as p:
         assert page.get_by_role("button", name="Get version").count() == 0
         go(page, "Settings")
         page.get_by_text("You have the newest version", exact=False).wait_for(timeout=3000)
-        page = fresh("/src/api.js", {latest: "Promise.resolve('v0.10.0')"})
-        page.get_by_role("button", name="Get version 0.10.0").wait_for(timeout=3000)
+        page = fresh("/src/api.js", {latest: "Promise.resolve('v0.99.0')"})
+        page.get_by_role("button", name="Get version 0.99.0").wait_for(timeout=3000)
         # Offline, or GitHub answers something else.
         for bad in ["Promise.reject(new Error('offline'))", "Promise.resolve(undefined)", "Promise.resolve('v0.3.9')"]:
             page = fresh("/src/api.js", {latest: bad})
@@ -523,6 +520,7 @@ with sync_playwright() as p:
         page.get_by_role("tab", name="Graphics card").click()
         page.get_by_text("keeps every change in its own memory", exact=False).wait_for()
         page.get_by_role("switch", name="Control graphics card lights").dispatch_event("click")
+        page.get_by_role("button", name="Apply lighting").click()
         page.get_by_text("keeps each new look in its own memory", exact=False).wait_for()
         page.get_by_role("button", name="Confirm", exact=True).click()
         page.get_by_role("textbox", name="Effect").click()
@@ -532,6 +530,7 @@ with sync_playwright() as p:
         go(page, "Lighting")
         page.get_by_role("tab", name="Graphics card").click()
         page.get_by_role("switch", name="Control graphics card lights").dispatch_event("click")
+        page.get_by_role("button", name="Apply lighting").click()
         page.get_by_text("saves nothing to the card", exact=False).wait_for()
         page.get_by_role("button", name="Confirm", exact=True).click()
         page.get_by_role("textbox", name="Effect").click()
@@ -559,7 +558,6 @@ with sync_playwright() as p:
             page.wait_for_timeout(300)
             page.get_by_role("tab", name="Graphics card").click()
             page.get_by_role("switch", name="Control graphics card lights").dispatch_event("click")
-            page.get_by_role("button", name="Confirm", exact=True).click()
             effect = page.get_by_role("textbox", name="Effect").input_value()
             assert effect == shown, f"{theirs}: {effect}"
 
@@ -572,6 +570,156 @@ with sync_playwright() as p:
         page.get_by_role("switch", name="Sync Fan header").wait_for(state="attached", timeout=3000)
         page.get_by_role("tab", name="Graphics card").click()
         page.get_by_text("Card Z Test").first.wait_for(timeout=3000)
+
+    # The settings as they are, whatever the page shows.
+    def config(page):
+        # By the address the page used, or it would be a second copy.
+        return page.evaluate("""
+            import(performance.getEntriesByType("resource").find((e) => e.name.includes("/src/api.js")).name)
+                .then((m) => m.api.dashboard())
+                .then((d) => d.config)
+        """)
+
+    def apply_lights(page, asks=False):
+        page.get_by_role("button", name="Apply lighting").click()
+        if asks:
+            page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Lighting applied").wait_for(timeout=3000)
+
+    def pick_effect(page, name):
+        page.get_by_role("textbox", name="Effect").click()
+        page.get_by_role("option", name=name, exact=True).click()
+
+    def lights_wait_for_apply():
+        page = fresh()
+        go(page, "Lighting")
+        apply = page.get_by_role("button", name="Apply lighting")
+        assert apply.is_disabled()
+        pick_effect(page, "Breathing")
+        page.get_by_role("switch", name="Sync Keyboard").dispatch_event("click")
+        page.wait_for_timeout(200)
+        assert (config(page)["kb_effect"], config(page)["keyboard_rgb"]) == ("static", False)
+        # It waits on the other pages too.
+        go(page, "Overview")
+        go(page, "HyperX")
+        assert page.get_by_role("textbox", name="Effect").input_value() == "Breathing"
+        # Not saved on the keyboard before it's applied.
+        assert page.get_by_role("button", name="Save to profile 1").is_disabled()
+        apply.click()
+        page.get_by_role("button", name="Cancel").click()
+        page.wait_for_timeout(200)
+        assert config(page)["kb_effect"] == "static"
+        assert page.get_by_role("textbox", name="Effect").input_value() == "Breathing"
+        apply_lights(page, asks=True)
+        assert (config(page)["kb_effect"], config(page)["keyboard_rgb"]) == ("breathing", True)
+        assert apply.is_disabled()
+        assert page.get_by_role("button", name="Save to profile 1").is_enabled()
+
+    def lights_can_be_discarded_and_reset():
+        page = fresh("/src/devices.js", {'kb_effect: "static"': 'kb_effect: "wave"'})
+        go(page, "Lighting")
+        pick_effect(page, "Sun")
+        page.get_by_role("button", name="Discard").click()
+        assert page.get_by_role("textbox", name="Effect").input_value() == "Rainbow wave"
+        assert page.get_by_role("button", name="Apply lighting").is_disabled()
+        page = fresh("/src/api.js", {"...defaultConfig, check_updates: true": "...defaultConfig, color: 'FF0000', kb_effect: 'perkey', keys: { 18: '00FF00' }, gpu_rgb: true, gpu: { sync: false, effect: 'sun', color: '0000FF', brightness: 10, speed: 10 }"})
+        go(page, "Lighting")
+        page.get_by_role("tab", name="Graphics card").click()
+        page.get_by_role("button", name="Reset lighting").click()
+        assert page.get_by_role("switch", name="Sync Graphics card with keyboard").is_checked()
+        assert config(page)["gpu"]["effect"] == "sun"
+        apply_lights(page)
+        # Only this tab's light.
+        now = config(page)
+        assert (now["gpu"]["sync"], now["color"], now["keys"]) == (True, "FF0000", {"18": "00FF00"})
+        page.get_by_role("tab", name="Keyboard").click()
+        page.get_by_role("button", name="Reset lighting").click()
+        apply_lights(page)
+        now = config(page)
+        assert (now["kb_effect"], now["color"], now["keys"]) == ("static", "B9F77F", {})
+        # Another profile brings its own look, so nothing is left to apply.
+        pick_effect(page, "Sun")
+        go(page, "Profiles")
+        page.get_by_label("Profile name").fill("Desk")
+        page.get_by_role("button", name="Add profile").click()
+        page.get_by_text("Desk profile added", exact=True).wait_for()
+        go(page, "Lighting")
+        assert page.get_by_role("button", name="Apply lighting").is_disabled()
+
+    def the_mouse_resets_too():
+        page = fresh()
+        page.evaluate("localStorage.setItem('mouseWrites', 'ok')")
+        go(page, "Glorious")
+        page.get_by_label("Debounce (ms)").fill("8")
+        page.get_by_role("button", name="Apply changes").click()
+        page.get_by_role("button", name="Send all again").wait_for(timeout=3000)
+        page.get_by_role("button", name="Reset mouse settings").click()
+        assert page.get_by_label("Debounce (ms)").input_value() == "0"
+        assert {"Debounce": 8} in config(page)["mouse"]
+        page.get_by_role("button", name="Apply changes").click()
+        page.get_by_role("button", name="Send all again").wait_for(timeout=3000)
+        assert {"Debounce": 0} in config(page)["mouse"]
+        pick_effect(page, "Rave")
+        page.get_by_role("button", name="Reset mouse lighting").click()
+        assert page.get_by_role("textbox", name="Effect").input_value() == "Solid"
+        # Following the keyboard waits for its button too.
+        page.get_by_role("switch", name="Sync with keyboard").dispatch_event("click")
+        assert config(page)["sync_mouse"] is False
+        page.get_by_role("button", name="Apply mouse lighting").click()
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Mouse synced").wait_for(timeout=3000)
+        assert config(page)["sync_mouse"] is True
+
+    def headset_settings_go_out_together():
+        controls = [
+            {"id": "sidetone", "options": list(range(11)), "bands": [], "value": [5]},
+            {"id": "voice", "options": [0, 1], "bands": [], "value": [0]},
+            {"id": "off", "options": [0, 10, 20, 30], "bands": [], "value": [30]},
+            {"id": "eq", "options": list(range(-20, 21)), "bands": [32, 64, 125], "value": [3, 0, 1]},
+        ]
+        count = {"c.value = value;": "c.value = value; (window.sent ??= []).push([setting, value]);"}
+        page = fresh("/src/api.js", {**headset_with(controls), **count})
+        page.evaluate("localStorage.setItem('headsetWrites', 'ok')")
+        go(page, "Razer")
+        apply = page.get_by_role("button", name="Apply headset settings")
+        assert apply.is_disabled()
+        page.get_by_role("slider", name="Hear your own voice").press("ArrowRight")
+        page.get_by_role("switch", name="Voice prompts").dispatch_event("click")
+        page.wait_for_timeout(300)
+        assert page.evaluate("window.sent") is None
+        apply.click()
+        page.wait_for_timeout(300)
+        assert page.evaluate("window.sent") == [["sidetone", [6]], ["voice", [1]]]
+        assert apply.is_disabled()
+        # Defaults the headset has: it turns off after 10 or 20 minutes, not 15.
+        page.get_by_role("button", name="Reset headset settings").click()
+        assert page.get_by_role("textbox", name="Turn off when idle").input_value() == "10 minutes"
+        apply.click()
+        page.wait_for_timeout(300)
+        assert page.evaluate("window.sent.slice(2)") == [["sidetone", [0]], ["off", [10]]]
+        assert page.get_by_role("button", name="Apply equalizer").is_disabled()
+        page.get_by_role("button", name="Reset equalizer").click()
+        assert page.get_by_role("slider", name="32 Hz").input_value() == "0"
+        page.get_by_role("button", name="Apply equalizer").click()
+        page.wait_for_timeout(300)
+        assert page.evaluate("window.sent.slice(4)") == [["eq", [0, 0, 0]]]
+
+    def one_refusal_is_not_hidden_by_the_rest():
+        controls = [
+            {"id": "limiter", "options": [0, 1], "bands": [], "value": [0]},
+            {"id": "voice", "options": [0, 1], "bands": [], "value": [0]},
+        ]
+        refuse = {"c.value = value;": "if (setting === 'limiter') return void window.dispatchEvent(new CustomEvent('hub-preview-result', { detail: { title: 'Headset settings', text: 'Headset settings: refused', error: true } })); c.value = value;"}
+        page = fresh("/src/api.js", {**headset_with(controls), **refuse})
+        page.evaluate("localStorage.setItem('headsetWrites', 'ok')")
+        go(page, "Razer")
+        for name in ["Volume limiter", "Voice prompts"]:
+            page.get_by_role("switch", name=name).dispatch_event("click")
+        page.get_by_role("button", name="Apply headset settings").click()
+        page.wait_for_timeout(400)
+        page.get_by_role("alert").get_by_text("refused").wait_for(timeout=3000)
+        assert not page.get_by_role("switch", name="Volume limiter").is_checked()
+        assert page.get_by_role("switch", name="Voice prompts").is_checked()
 
     # A headset in place of the preview's own.
     def headset_with(controls, more=""):
@@ -600,20 +748,22 @@ with sync_playwright() as p:
         assert page.get_by_role("switch", name="Volume limiter").is_checked()
         assert page.get_by_role("textbox", name="Microphone noise reduction").input_value() == ""
         assert page.get_by_text("Bluetooth").count() == 0
-        # Cancelling the question puts the old value back. It's asked once.
+        # Cancelling the question keeps the choice. It's asked once.
+        apply = page.get_by_role("button", name="Apply headset settings")
         noise.click()
         page.get_by_role("option", name="On", exact=True).click()
+        apply.click()
         page.get_by_role("button", name="Cancel").click()
         page.wait_for_timeout(200)
-        assert noise.input_value() == "Transparency"
-        noise.click()
-        page.get_by_role("option", name="On", exact=True).click()
+        assert noise.input_value() == "On"
+        apply.click()
         page.get_by_role("button", name="Confirm", exact=True).click()
         page.get_by_text("Headset settings: Preview only", exact=False).wait_for(timeout=3000)
         page.get_by_role("dialog").wait_for(state="hidden")
         assert noise.input_value() == "On"
         page.get_by_role("slider", name="Hear your own voice").press("ArrowRight")
         page.get_by_text("60%").wait_for(timeout=3000)
+        apply.click()
         page.wait_for_timeout(300)
         assert page.get_by_role("dialog").count() == 0
         # The equalizer goes out as a whole.
@@ -629,6 +779,108 @@ with sync_playwright() as p:
         assert page.get_by_role("slider", name="32 Hz").input_value() == "8"
         assert noise.input_value() == "On"
 
+    # Another brand's mouse or keyboard in place of the preview's own, with the preview's settings.
+    def with_settings(kind, name, more=None):
+        model = json.dumps({"brand": "Razer", "name": name, "full": False, "tunes": True, "zones": []})
+        page = fresh("/src/api.js", {f"model: models.{kind}": f"model: {model}", **(more or {})})
+        go(page, f"Razer {name}")
+        return page
+
+    def told(page, keyboard):
+        return page.evaluate("""
+            (keyboard) => import(performance.getEntriesByType("resource").find((e) => e.name.includes("/src/api.js")).name)
+                .then((m) => m.api.tune(keyboard))
+        """, keyboard)
+
+    def pick(page, name, option):
+        page.get_by_role("textbox", name=name).click()
+        page.get_by_role("option", name=option, exact=True).click()
+
+    def another_mouse_has_its_settings():
+        page = with_settings("mouse", "Test Mouse")
+        first = page.get_by_label("Stage 1", exact=True)
+        assert first.input_value() == "400"
+        apply = page.get_by_role("button", name="Apply mouse settings")
+        assert apply.is_disabled()
+        first.fill("425")
+        # It counts in steps of 50.
+        assert apply.is_disabled()
+        first.fill("450")
+        page.get_by_role("button", name="Add stage").click()
+        pick(page, "Polling rate", "500 Hz")
+        pick(page, "Back button", "Key: A")
+        assert told(page, False)["dpi"]["stages"] == [400, 800, 1600]
+        apply.click()
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Settings sent", exact=True).wait_for(timeout=3000)
+        now = told(page, False)
+        assert now["dpi"]["stages"] == [450, 800, 1600, 3200]
+        assert [k["value"] for k in now["knobs"]] == [500, 5]
+        assert [b["does"] for b in now["buttons"]] == [1, 0x104, 6]
+        assert apply.is_disabled()
+        # Reset only fills in, and Discard takes it back.
+        page.get_by_role("button", name="Reset mouse settings").click()
+        assert first.input_value() == "400"
+        page.get_by_role("button", name="Discard").click()
+        assert first.input_value() == "450"
+        page.get_by_role("button", name="Reset mouse settings").click()
+        apply.click()
+        page.wait_for_timeout(300)
+        now = told(page, False)
+        assert now["dpi"]["stages"] == [400, 800, 1600]
+        assert [b["does"] for b in now["buttons"]] == [1, 4, 6]
+        assert page.get_by_role("dialog").count() == 0
+
+    def another_keyboard_changes_its_keys():
+        page = with_settings("keyboard", "Test Board")
+        pick(page, "Key to change", "Caps Lock")
+        pick(page, "What it does", "Left Ctrl")
+        page.get_by_text("Caps Lock is now Left Ctrl").wait_for(timeout=3000)
+        page.get_by_role("button", name="Apply keyboard settings").click()
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Settings sent", exact=True).wait_for(timeout=3000)
+        assert told(page, True)["buttons"][0]["does"] == 0x1E0
+        # It's still called what it was.
+        go(page, "Overview")
+        go(page, "Razer Test Board")
+        page.get_by_text("Caps Lock is now Left Ctrl").wait_for(timeout=3000)
+
+    def a_mouse_that_sleeps_can_be_asked_again():
+        asleep = {"tune: async (keyboard, change) => {": "tune: async (keyboard, change) => { if (!window.awake) throw new Error('It is asleep.');"}
+        page = with_settings("mouse", "Test Mouse", asleep)
+        page.get_by_text("It is asleep.").wait_for(timeout=3000)
+        page.evaluate("window.awake = true")
+        page.get_by_role("button", name="Try again").click()
+        first = page.get_by_label("Stage 1", exact=True)
+        first.fill("500")
+        # What was chosen isn't lost when it falls asleep before it's sent.
+        page.evaluate("window.awake = false; localStorage.setItem('tuneWrites', 'ok')")
+        page.get_by_role("button", name="Apply mouse settings").click()
+        page.get_by_role("alert").get_by_text("It is asleep.").wait_for(timeout=3000)
+        assert first.input_value() == "500"
+
+    def a_mouse_that_cant_tell_gets_all_defaults():
+        page = with_settings("mouse", "Test Mouse", {"silent: false": "silent: true"})
+        page.get_by_text("can't report its settings", exact=False).wait_for(timeout=3000)
+        apply = page.get_by_role("button", name="Apply mouse settings")
+        assert apply.is_disabled()
+        # Even if they look the same, the mouse may have others.
+        page.get_by_role("button", name="Reset mouse settings").click()
+        assert apply.is_enabled()
+
+    def a_setting_says_what_else_it_does():
+        controls = [
+            {"id": "sidetone", "options": list(range(11)), "bands": [], "value": [5], "note": "Test: turns something off."},
+            {"id": "limiter", "options": [0, 1], "bands": [], "value": [1], "note": "Test: switch note."},
+            {"id": "eq", "options": list(range(-24, 25, 2)), "bands": [80, 240, 750, 2200, 6600], "value": [0, 2, 4, 0, -2], "note": "Test: needs 7.1."},
+        ]
+        page = fresh("/src/api.js", headset_with(controls))
+        go(page, "Razer")
+        page.get_by_text("Plays your microphone in the headset (sidetone). Test: turns something off.").wait_for(timeout=3000)
+        page.get_by_text("Keeps loud sounds down. Test: switch note.").wait_for(timeout=3000)
+        page.get_by_text("Test: needs 7.1.").wait_for(timeout=3000)
+        assert page.get_by_role("slider", name="240 Hz").input_value() == "2"
+
     def barracuda_settings():
         page = fresh()
         go(page, "Razer")
@@ -640,6 +892,7 @@ with sync_playwright() as p:
         sound.click()
         assert page.get_by_role("option").all_inner_texts() == ["Flat", "Game", "Music", "Movie", "Custom"]
         page.get_by_role("option", name="Movie").click()
+        page.get_by_role("button", name="Apply headset settings").click()
         page.get_by_role("button", name="Confirm", exact=True).click()
         page.get_by_text("Headset settings: Preview only", exact=False).wait_for(timeout=3000)
         assert sound.input_value() == "Movie"
@@ -669,6 +922,7 @@ with sync_playwright() as p:
         limiter = page.get_by_role("switch", name="Volume limiter")
         limiter.focus()
         limiter.press("Space")
+        page.get_by_role("button", name="Apply headset settings").click()
         page.get_by_role("button", name="Confirm", exact=True).click()
         page.wait_for_timeout(500)
         assert not limiter.is_checked()
@@ -715,7 +969,9 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Confirm", exact=True).click()
         page.get_by_text("Fan control on").wait_for(timeout=3000)
         assert page.get_by_role("slider").count() == 5
-        # Each speed saves itself, and never goes below what the card can do.
+        # The speeds wait for Apply, and never go below what the card can do.
+        apply = page.get_by_role("button", name="Apply fan speeds")
+        assert apply.is_disabled()
         first = page.get_by_role("slider", name="At 40°C")
         first.focus()
         page.keyboard.press("Home")
@@ -724,9 +980,18 @@ with sync_playwright() as p:
         page.get_by_text("One speed", exact=True).click()
         assert page.get_by_role("slider").count() == 1
         page.get_by_text("By temperature", exact=True).click()
+        assert config(page)["fans"]["curve"][0] == 30
+        apply.click()
+        page.get_by_text("Settings saved").wait_for(timeout=3000)
         go(page, "Overview")
         go(page, "Fans")
         assert first.get_attribute("aria-valuenow") == "100"
+        page.get_by_role("button", name="Reset fan speeds").click()
+        assert first.get_attribute("aria-valuenow") == "30"
+        assert config(page)["fans"]["curve"][0] == 100
+        apply.click()
+        page.wait_for_timeout(300)
+        assert config(page)["fans"]["curve"] == [30, 35, 45, 65, 85] and config(page)["fans"]["on"]
 
     def fan_control_needs_windows_ok():
         # Declined: it's off again, and says why.
@@ -781,6 +1046,16 @@ with sync_playwright() as p:
         another_model_of_the_same_kind,
         last_known_battery_is_shown,
         headset_settings_are_those_it_has,
+        a_setting_says_what_else_it_does,
+        another_mouse_has_its_settings,
+        another_keyboard_changes_its_keys,
+        a_mouse_that_sleeps_can_be_asked_again,
+        a_mouse_that_cant_tell_gets_all_defaults,
+        lights_wait_for_apply,
+        lights_can_be_discarded_and_reset,
+        the_mouse_resets_too,
+        headset_settings_go_out_together,
+        one_refusal_is_not_hidden_by_the_rest,
         barracuda_settings,
         headset_settings_wait_for_the_makers_app,
         a_refused_headset_setting_goes_back,

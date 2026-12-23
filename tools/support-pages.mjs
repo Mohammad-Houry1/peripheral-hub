@@ -33,6 +33,7 @@ const models = (list) =>
     ].join(", "),
     light: same.find((d) => d.light)?.light,
     battery: same.find((d) => d.battery)?.battery,
+    tune: same.find((d) => d.tune)?.tune,
     tested: same.some((d) => d.tested),
   }));
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -201,16 +202,33 @@ const audio = (d) => {
     return "The headset says which";
   return (d.can ?? []).map((c) => can[c]).join(", ") || "–";
 };
+// What the app can set on a mouse or keyboard; see src-tauri/src/tuning.rs.
+const tuned = ({ brand, tune, full }, keyboard) => {
+  if (full) return "On its own page";
+  if (brand === "Logitech" && !keyboard) return "The mouse says which";
+  const { razer, asus, steel, via, royuan } = tune ?? {};
+  const has = {
+    DPI: razer?.stages || razer?.dpi || asus?.dpi || steel?.dpi,
+    "polling rate": razer?.polling || asus || steel || royuan,
+    buttons: (asus && asus.buttons?.length !== 0) || steel?.buttons,
+    keys: via,
+    debounce: asus,
+    "angle snapping": asus,
+    sleep: razer?.sleep,
+  };
+  const names = Object.keys(has).filter((k) => has[k]);
+  return names.join(", ") || "–";
+};
 const notes = {
   headsets: `The app shows only the settings in the last column, on the headset's own page. "Own voice" plays your microphone in the headset (sidetone). Logitech headsets say themselves whether they have own voice, an equalizer and auto power-off.
 
 Noise cancelling can only be changed on models with a known command for it. The Arctis Nova Pro Wireless has noise cancelling too, but only its own button is known to change it. For the Arctis Nova 3P, Nova 5 and new-firmware Nova 7, public sources disagree on how to set the equalizer, so the app leaves it alone.
 
-Not every setting of these headsets is publicly known, so the maker's app may still offer more. The **Razer BlackShark V3** shows no battery level, because asking for it can cut its wireless connection.`,
+Not every setting of these headsets is publicly known, so the maker's app may still offer more. The **Razer BlackShark V3** only shows its battery level once the headset sends it, because asking for it can cut its wireless connection. The **HyperX Cloud Alpha S** plays its equalizer only with 7.1 on and forgets it when unplugged. Own voice on the **Corsair HS80 RGB** and everything on the **Razer Kraken V3 Pro** depend on what Windows shows of them, and the app hides what it can't find.`,
   cooling:
     "The app sets the lights of what is plugged into these hubs, not how fast the fans turn. Fans plugged into the motherboard's RGB headers are lit by the [motherboard](motherboards.md) instead.\n\nCorsair's Commander Core and iCUE LINK hubs aren't supported: an app that takes over their lights also takes over the fans and the pump. Lian Li's first two hubs work with one firmware each, and the app checks which one a hub has.",
-  keyboards: `**Keychron** keyboards show one color at a time for the whole keyboard, over the USB cable. Each says whether it can, so versions with only white lights are left alone.\n\n**Redragon, Tecware, Warrior, Womier and EVision** keyboards ${keepsLook} Many other brands sell keyboards with the same USB ID, so yours may show up under one of these names and work too.`,
-  mice: `**Redragon** mice ${keepsLook} The app sets the lights of the mouse's first profile.`,
+  keyboards: `**Keychron** keyboards show one color at a time for the whole keyboard, over the USB cable. Each says whether it can, so versions with only white lights are left alone. Where the last column says so, you can change what each key does on the layer Windows uses. The keyboard keeps that.\n\nThe **polling rate** can be set on boards made for more than 1000 Hz, if their firmware is new enough. The app asks the keyboard. A "–" means that no safe way to set that model is publicly known.\n\n**Redragon, Tecware, Warrior, Womier and EVision** keyboards ${keepsLook} Many other brands sell keyboards with the same USB ID, so yours may show up under one of these names and work too.`,
+  mice: `**Redragon** mice ${keepsLook} The app sets the lights of the mouse's first profile.\n\nThe last column says what the app can set on the mouse's own page, besides lights. **Logitech** mice say themselves what they have: gaming mice take up to five DPI stages, the polling rate and what each button does, and office mice take one DPI, which they forget when they're turned off. **SteelSeries** mice can't report their settings, so the page shows the last ones you set there.\n\nA "–" means that no safe way to set that model is publicly known, so its settings stay in the maker's app. That goes for all Corsair mice: outside iCUE they only take DPI and buttons while a program keeps running them.`,
 };
 for (const file of [
   "mice",
@@ -242,7 +260,7 @@ ${file === "keyboards" ? `Batteries of wireless keyboards aren't read yet.\n\n${
                 "Model",
                 "Lights",
                 ...(file === "keyboards" ? [] : ["Battery"]),
-                ...(file === "headsets" ? ["Settings"] : []),
+                "Settings",
               ],
           models(l).map((d) =>
             plain
@@ -253,7 +271,9 @@ ${file === "keyboards" ? `Batteries of wireless keyboards aren't read yet.\n\n${
                   ...(file === "keyboards"
                     ? []
                     : [d.battery || d.full ? "Yes" : "–"]),
-                  ...(file === "headsets" ? [audio(d)] : []),
+                  file === "headsets"
+                    ? audio(d)
+                    : tuned(d, file === "keyboards"),
                 ],
           ),
         )}`,
@@ -345,9 +365,14 @@ ${table(
       "[Keyboards](keyboards.md)",
       total("keyboards"),
       brandsOf("keyboards"),
-      "Lights",
+      "Lights, polling rate or keys on some",
     ],
-    ["[Mice](mice.md)", total("mice"), brandsOf("mice"), "Lights, battery"],
+    [
+      "[Mice](mice.md)",
+      total("mice"),
+      brandsOf("mice"),
+      "Lights, battery, DPI, polling rate and buttons on many",
+    ],
     [
       "[Headsets](headsets.md)",
       total("headsets"),

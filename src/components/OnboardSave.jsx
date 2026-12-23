@@ -5,7 +5,7 @@ import Row from "./Row";
 import SectionTitle from "./SectionTitle";
 import SwitchRow from "./SwitchRow";
 
-export default function OnboardSave({ config, saveToKeyboard }) {
+export default function OnboardSave({ config, unsaved, saveToKeyboard }) {
   const [profile, setProfile] = useState("1"),
     [game, setGame] = useState(false),
     [altTab, setAltTab] = useState(false);
@@ -32,8 +32,9 @@ export default function OnboardSave({ config, saveToKeyboard }) {
       <Row
         name="Keyboard profile"
         text={
-          keyPress &&
-          "Key-press effects run in the app, so they can't be saved."
+          keyPress
+            ? "Key-press effects run in the app, so they can't be saved."
+            : unsaved && "Apply the lighting first."
         }
       >
         <Select
@@ -45,7 +46,7 @@ export default function OnboardSave({ config, saveToKeyboard }) {
         />
         <Button
           flex="none"
-          disabled={keyPress}
+          disabled={keyPress || unsaved}
           onClick={() => saveToKeyboard(+profile, game, game && altTab)}
         >
           Save to profile {profile}

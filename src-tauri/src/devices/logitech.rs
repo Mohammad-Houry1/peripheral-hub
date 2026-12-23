@@ -129,7 +129,7 @@ impl<W: Wire> Logitech<W> {
         Ok(d)
     }
     /// Asks a feature and waits for the answer.
-    fn call(&self, feature: u8, function: u8, args: &[u8]) -> Option<[u8; 16]> {
+    pub fn call(&self, feature: u8, function: u8, args: &[u8]) -> Option<[u8; 16]> {
         let mut p = [0; 20];
         p[..4].copy_from_slice(&[0x11, self.index, feature, function << 4 | US]);
         p[4..4 + args.len()].copy_from_slice(args);
@@ -154,7 +154,7 @@ impl<W: Wire> Logitech<W> {
         }
     }
     /// The number this device gave a feature.
-    fn feature(&self, id: u16) -> Option<u8> {
+    pub fn feature(&self, id: u16) -> Option<u8> {
         let [high, low] = id.to_be_bytes();
         self.call(0, 0, &[high, low])
             .map(|r| r[0])
@@ -199,6 +199,7 @@ impl<W: Wire> Logitech<W> {
             names: vec![],
             bands,
             value,
+            note: "",
         };
         let level = || {
             let f = self.feature(0x8300)?;

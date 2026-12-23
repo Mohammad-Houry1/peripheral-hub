@@ -1,6 +1,6 @@
 //! Settings of headsets: noise cancelling, sidetone, equalizer and so on.
 use super::*;
-use crate::audio::{Control, Setting, CUSTOM};
+use crate::audio::{Audio, Control, Setting, CUSTOM};
 use std::collections::HashMap;
 
 /// What was last set on each headset, by its name, because most can't tell.
@@ -38,9 +38,15 @@ pub fn controls(d: &Device) -> Vec<Control> {
 /// Asks it for their values.
 pub fn read_controls(d: &Device, api: &HidApi, controls: &mut [Control]) {
     let Some(audio) = d.audio else { return };
-    if let Some(h) = centurion(d, api) {
+    if let Some(h) = kraken(d) {
         for c in controls {
             c.value = h.value(c.id).into_iter().collect();
+        }
+        return;
+    }
+    if let Some(h) = centurion(d, api) {
+        for c in controls {
+            h.read(c);
         }
         return;
     }
@@ -83,21 +89,43 @@ pub fn set_headset(
     if let Some((d, audio)) = listed.and_then(|d| Some((d, d.audio?))) {
         let first = audio.first(s);
         let packets = audio.set(s, value);
-        let known = audio.centurion() || packets.is_some() || !first.is_empty();
+        let own = audio.centurion() || audio == Audio::KrakenV3Pro || audio.by_sound_card(s);
+        let known = own || packets.is_some() || !first.is_empty();
         if !known || !audio.control(s).takes(value) {
             return Err("Unsupported headset setting.".into());
+        }
+        if audio.by_sound_card(s) {
+            let now = card_voice(&d.usb, Some(value[0]));
+            return sent(now == Some(value[0]));
+        }
+        if audio == Audio::KrakenV3Pro {
+            return sent(kraken(d).is_some_and(|h| h.set(s, value[0])));
         }
         if audio.centurion() {
             return sent(centurion(d, api).is_some_and(|h| h.set(s, value)));
         }
-        let done = open_place(api, &d.usb, Some(&[audio.place()])).and_then(|dev| {
-            let packets = packets.or_else(|| {
-                let now = ask(&dev, &first, |q, a| audio.fits(q, a));
+        let Some(dev) = open_place(api, &d.usb, Some(&[audio.place()])) else {
+            return sent(false);
+        };
+        let ask = |steps: &[Packet]| ask(&dev, steps, |q, a| audio.fits(q, a));
+        let packets = match packets {
+            None => {
+                let now = ask(&first);
+                if let Some(why) = audio.refuses(s, &now) {
+                    return Err(why.into());
+                }
                 audio.change(s, value, &now)
-            });
-            Some(send(&dev, &packets?))
-        });
-        return sent(done == Some(true));
+            }
+            packets => packets,
+        };
+        return sent(packets.is_some_and(|packets| {
+            if !audio.confirms(s) {
+                return send(&dev, &packets);
+            }
+            let asks = |p: &&Packet| matches!(p, Packet::Write(_) | Packet::Poll(..));
+            let answers = ask(&packets);
+            answers.len() == packets.iter().filter(asks).count() && audio.took(value, &answers)
+        }));
     }
     if shown.brand == "Logitech" {
         let found = logitech(api, false);
@@ -110,7 +138,6 @@ pub fn set_headset(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::Audio;
     #[test]
     fn own_curve_replaces_the_headsets_sound() {
         let has = [Setting::Preset, Setting::Eq].map(|s| Audio::Barracuda.control(s));

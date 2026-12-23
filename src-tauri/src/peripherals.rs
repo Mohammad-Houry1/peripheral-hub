@@ -240,8 +240,14 @@ pub enum Battery {
     CloudAlpha2,
     #[serde(rename = "shark_v2")]
     SharkV2,
+    /// It's never asked, only listened to; see Listener in devices/battery.rs.
+    #[serde(rename = "shark_v3")]
+    SharkV3,
     #[serde(rename = "shark_v3_pro")]
     SharkV3Pro,
+    /// Asked by devices/kraken.rs.
+    #[serde(rename = "kraken_v3_pro")]
+    KrakenV3Pro,
     #[serde(rename = "astro_a50")]
     AstroA50,
     Inzone,
@@ -555,7 +561,7 @@ pub fn padded(bytes: &[u8], length: usize) -> Vec<u8> {
     p.resize(length, 0);
     p
 }
-fn razer(id: u8, size: u8, class: u8, command: u8, args: &[u8]) -> Packet {
+pub fn razer(id: u8, size: u8, class: u8, command: u8, args: &[u8]) -> Packet {
     let mut p = padded(&[0, 0, id, 0, 0, 0, size, class, command], 91);
     p[9..9 + args.len()].copy_from_slice(args);
     p[89] = p[3..89].iter().fold(0, |a, b| a ^ b);
@@ -1179,8 +1185,8 @@ fn bars(value: u8, most: u8) -> u8 {
     (value.min(most) as u16 * 100 / most as u16) as u8
 }
 impl Battery {
-    /// Battery::Logitech and Battery::Centurion have none here; see devices/logitech.rs and
-    /// devices/centurion.rs.
+    /// Those asked elsewhere have none here; see devices/logitech.rs, devices/centurion.rs,
+    /// devices/kraken.rs and, for the BlackShark V3, Listener in devices/battery.rs.
     pub fn question(self) -> Question {
         type Fits = fn(&[u8], &[u8]) -> bool;
         const FIRST: Fits = |_, _| true;
@@ -1193,7 +1199,9 @@ impl Battery {
         const STATUS: &[u8] = &[0, 0xb0];
         let nova = |read| ask((3, 0xffc0), &[STATUS], 64, |_, r| r[0] == 0xb0, read);
         match self {
-            Battery::Logitech | Battery::Centurion => ask((-1, ANY), &[], 0, FIRST, |_| None),
+            Battery::Logitech | Battery::Centurion | Battery::SharkV3 | Battery::KrakenV3Pro => {
+                ask((-1, ANY), &[], 0, FIRST, |_| None)
+            }
             Battery::Razer(id) => Question {
                 place: None,
                 steps: vec![razer(id, 2, 7, 0x80, &[]), razer(id, 2, 7, 0x84, &[])],

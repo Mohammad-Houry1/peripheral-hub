@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { Button, SegmentedControl } from "@mantine/core";
 import { api } from "../../../api";
+import ApplyRow from "../../../components/ApplyRow";
 import Panel from "../../../components/Panel";
 import Row from "../../../components/Row";
 import SectionTitle from "../../../components/SectionTitle";
 import SliderRow from "../../../components/SliderRow";
 import SwitchRow from "../../../components/SwitchRow";
-import { fanHeat } from "../../../devices";
+import { defaultConfig, fanHeat } from "../../../devices";
+import { same } from "../../../sent";
 
-// `lowest` is the slowest the fans go. Sliders apply on release.
+// `lowest` is the slowest the fans go.
 export default function FanControl({
   fans,
   lowest,
@@ -24,7 +26,9 @@ export default function FanControl({
     setDraft((d) => ({ ...d, ...part }));
     return persist((now) => ({ fans: { ...now.fans, ...part } }), true);
   };
-  const apply = (part) => call(() => save(part), "Settings saved");
+  const { by_heat, speed, curve: speeds } = draft;
+  const apply = () =>
+    call(() => save({ by_heat, speed, curve: speeds }), "Settings saved");
   const start = async (fn) => {
     setStarting(true);
     await call(fn, "Fan control on");
@@ -82,7 +86,7 @@ export default function FanControl({
                 { value: "one", label: "One speed" },
               ]}
               value={draft.by_heat ? "heat" : "one"}
-              onChange={(v) => apply({ by_heat: v === "heat" })}
+              onChange={(v) => setDraft({ ...draft, by_heat: v === "heat" })}
             />
           </Row>
           {draft.by_heat ? (
@@ -93,7 +97,6 @@ export default function FanControl({
                 min={lowest}
                 value={Math.max(draft.curve[i], lowest)}
                 onChange={(v) => setDraft({ ...draft, curve: curve(i, v) })}
-                onChangeEnd={(v) => apply({ curve: curve(i, v) })}
               />
             ))
           ) : (
@@ -102,9 +105,14 @@ export default function FanControl({
               min={lowest}
               value={Math.max(draft.speed, lowest)}
               onChange={(speed) => setDraft({ ...draft, speed })}
-              onChangeEnd={(speed) => apply({ speed })}
             />
           )}
+          <ApplyRow
+            what="fan speeds"
+            disabled={same(draft, fans)}
+            onApply={apply}
+            onReset={() => setDraft({ ...defaultConfig.fans, on: fans.on })}
+          />
         </>
       )}
     </Panel>

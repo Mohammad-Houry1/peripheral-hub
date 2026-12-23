@@ -1,0 +1,11 @@
+/* Stays in sight while the page scrolls. */
+.bar {
+  position: sticky;
+  bottom: -16px;
+  z-index: 2;
+  margin-top: 16px;
+  padding-block: 16px;
+  border: 1px solid var(--line);
+  /* Hides the page in the gap under it. */
+  box-shadow: 0 16px var(--bg);
+}

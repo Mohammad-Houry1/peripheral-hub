@@ -137,6 +137,43 @@ const demo = {
 // Whether the preview pretends to control the fans.
 let demoFans = false;
 let demoRam = false;
+// Settings of other brands' mice and keyboards; see tuning.rs. 256 and up are keys.
+const demoTuning = {
+  mouse: {
+    dpi: {
+      stages: [400, 800, 1600],
+      active: 1,
+      count: [1, 5],
+      least: 100,
+      most: 30000,
+      step: 50,
+      start: [400, 800, 1600],
+    },
+    knobs: [
+      { id: "polling", options: [125, 500, 1000], value: 1000, start: 1000 },
+      { id: "sleep", options: [1, 5, 10, 15], value: 5, start: 5 },
+    ],
+    buttons: [
+      { id: 0, name: "Left button", does: 1, start: 1 },
+      { id: 1, name: "Back button", does: 4, start: 4 },
+      { id: 2, name: "DPI button", does: 6, start: 6 },
+    ],
+    does: [0, 1, 2, 3, 4, 5, 6, 7, 8, 260, 261],
+    silent: false,
+    note: "",
+  },
+  keyboard: {
+    dpi: null,
+    knobs: [],
+    buttons: [
+      { id: 0, name: "", does: 313, start: 313 },
+      { id: 1, name: "", does: 260, start: 260 },
+    ],
+    does: [0, 260, 313, 480],
+    silent: false,
+    note: "",
+  },
+};
 const demoCard = () => ({
   name: "NVIDIA GeForce RTX 3070",
   heat: 49,
@@ -210,6 +247,18 @@ export const api = {
     const c = demo.snapshot.headset.controls.find((c) => c.id === setting);
     c.value = value;
     previewResult("Headset settings", "Preview only, nothing sent.");
+  },
+  // What is set on another brand's mouse or keyboard, after `change` if there is one.
+  tune: async (keyboard, change) => {
+    if (desktop)
+      return invoke("tune", { keyboard, change, confirmed: !!change });
+    const now = demoTuning[keyboard ? "keyboard" : "mouse"];
+    if (change?.dpi) [now.dpi.stages, now.dpi.active] = change.dpi;
+    for (const [id, v] of change?.knobs ?? [])
+      now.knobs.find((k) => k.id === id).value = v;
+    for (const [id, does] of change?.buttons ?? [])
+      now.buttons.find((b) => b.id === id).does = does;
+    return copy(now);
   },
   saveKeyboard: (profile, gameMode, blockAltTab) =>
     desktop

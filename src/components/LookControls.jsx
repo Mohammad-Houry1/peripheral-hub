@@ -4,8 +4,8 @@ import { effect, kbEffectGroups, swatches } from "../lighting";
 import Row from "./Row";
 import SliderRow from "./SliderRow";
 
-// Applies each change at once; sliders and color drags apply on release.
-// `source` is the config the look comes from: a new one resets the controls.
+// Reports each change at once, sliders and color drags on release.
+// `source` is the settings the look comes from: new ones reset the controls.
 export default function LookControls({
   look,
   source,

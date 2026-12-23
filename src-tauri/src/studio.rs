@@ -5,6 +5,7 @@ use crate::{
     model::{self, Config, Sample},
     ram,
     shortcuts::Shortcuts,
+    tuning::{Change, Tuning},
 };
 use serde::Serialize;
 use std::{
@@ -12,6 +13,7 @@ use std::{
     io::Write,
     sync::{mpsc, Arc, Mutex},
     thread,
+    time::Duration,
 };
 use tauri::{
     image::Image,
@@ -233,6 +235,25 @@ fn set_headset(
     hub.tx
         .send(Command::HeadsetSet(setting, value))
         .map_err(|e| e.to_string())
+}
+/// What is set on the mouse or keyboard, after changing some of it. Off the main thread, because the
+/// device takes a moment to answer.
+#[tauri::command(async)]
+fn tune(
+    hub: State<'_, Hub>,
+    keyboard: bool,
+    change: Option<Change>,
+    confirmed: bool,
+) -> Result<Tuning, String> {
+    if change.is_some() && !confirmed {
+        return Err("Explicit confirmation required".into());
+    }
+    let (tx, rx) = mpsc::channel();
+    hub.tx
+        .send(Command::Tune(keyboard, change, tx))
+        .map_err(|e| e.to_string())?;
+    rx.recv_timeout(Duration::from_secs(30))
+        .map_err(|_| "It took too long to answer.".to_string())?
 }
 #[tauri::command]
 fn save_keyboard(
@@ -625,6 +646,7 @@ pub fn run() -> tauri::Result<()> {
             resend_mouse,
             save_keyboard,
             set_headset,
+            tune,
             battery_history,
             hardware_report,
             fans,

@@ -114,7 +114,7 @@ export default function RamLighting({
           name="RAM"
           config={config}
           zone={lookOf(config, "RAM")}
-          onSave={(part) => save(withLook(config, "RAM", part), "")}
+          onSave={(part) => save(withLook(config, "RAM", part))}
         />
       )}
     </Stack>

@@ -5,6 +5,7 @@ use crate::{
     devices::royuan,
     model::Model,
     peripherals::{Battery, Lamp},
+    tuning::Tuner,
 };
 use hidapi::{DeviceInfo, HidApi};
 use serde::{Deserialize, Deserializer};
@@ -56,6 +57,8 @@ pub struct Device {
     pub audio: Option<Audio>,
     #[serde(default)]
     pub can: Vec<Setting>,
+    /// How a mouse or keyboard takes DPI, polling rate, buttons and keys.
+    pub tune: Option<Tuner>,
     pub connection: Option<String>,
     /// Battery life the maker promises.
     #[serde(rename = "ratedHours")]
@@ -78,6 +81,7 @@ impl Device {
             hours: self.hours,
             full: self.full,
             battery: self.battery.is_some(),
+            tunes: self.tune.is_some(),
             ..Default::default()
         }
     }

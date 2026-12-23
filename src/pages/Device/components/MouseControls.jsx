@@ -65,6 +65,13 @@ export default function MouseControls({ config, write }) {
     Object.entries(values).filter(([k, v]) => !same(v, known[k])),
   );
   const changed = Object.keys(changes).length > 0;
+  const reset = () => {
+    setStages(dpiDefaults);
+    setStage("5");
+    setPoll("1000");
+    setDebounce(0);
+    setSleep("5");
+  };
   return (
     <Panel>
       <SectionTitle
@@ -175,12 +182,22 @@ export default function MouseControls({ config, write }) {
       <Row
         text={
           changed
-            ? "Only what you changed is sent."
+            ? "Only what you changed is sent, once you apply it."
             : "Use this if another app changed the mouse."
         }
       >
         <Button
+          variant="default"
+          flex="none"
+          px="xs"
+          aria-label="Reset mouse settings"
+          onClick={reset}
+        >
+          Reset
+        </Button>
+        <Button
           variant={changed ? "filled" : "default"}
+          px="xs"
           disabled={!valid}
           // The second click of a double-click would send everything.
           onClick={(e) =>

@@ -141,10 +141,11 @@
 .overlay {
   display: none;
 }
-/* The one message on screen. It sits over the page, so nothing moves. */
+/* The one message on screen. It sits over the page, so nothing moves, and on the left, so it never
+   covers the Apply buttons. */
 .toast {
   position: fixed;
-  right: 24px;
+  left: 240px;
   bottom: 24px;
   max-width: 400px;
   z-index: 150;
@@ -163,6 +164,9 @@
   }
   .sidebarOpen {
     transform: translateX(0);
+  }
+  .toast {
+    left: 24px;
   }
   .overlay {
     display: block;

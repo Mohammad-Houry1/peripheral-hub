@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Button, Select } from "@mantine/core";
+import { Select } from "@mantine/core";
+import ApplyRow from "../../../components/ApplyRow";
 import Panel from "../../../components/Panel";
 import Row from "../../../components/Row";
 import SectionTitle from "../../../components/SectionTitle";
@@ -27,11 +28,8 @@ export default function Equalizer({ control: c, answers, disabled, onSet }) {
   const preset = Object.keys(presets).find((p) => same(presets[p], gains));
   return (
     <Panel>
-      <SectionTitle title="Equalizer" />
-      <Row
-        name="Preset"
-        text="Or move the bands below. Nothing changes until you apply it."
-      >
+      <SectionTitle title="Equalizer" description={c.note} />
+      <Row name="Preset" text="Or move the bands below.">
         <Select
           aria-label="Equalizer preset"
           data={[...Object.keys(presets), ...(preset ? [] : ["Custom"])]}
@@ -41,14 +39,6 @@ export default function Equalizer({ control: c, answers, disabled, onSet }) {
           disabled={disabled}
           onChange={(p) => presets[p] && setDraft(presets[p])}
         />
-        <Button
-          flex="none"
-          aria-label="Apply equalizer"
-          disabled={disabled}
-          onClick={() => onSet(c.id, gains)}
-        >
-          Apply
-        </Button>
       </Row>
       <div className={css.bands}>
         {c.bands.map((hz, i) => (
@@ -69,6 +59,13 @@ export default function Equalizer({ control: c, answers, disabled, onSet }) {
           </label>
         ))}
       </div>
+      <ApplyRow
+        what="equalizer"
+        disabled={!draft || same(draft, c.value)}
+        locked={disabled}
+        onApply={() => onSet([[c.id, gains]])}
+        onReset={() => setDraft(flat)}
+      />
     </Panel>
   );
 }

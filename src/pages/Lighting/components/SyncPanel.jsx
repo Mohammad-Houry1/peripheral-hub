@@ -21,23 +21,20 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
   const boardZones = parts.board?.zones ?? [];
   const zones = config.zones.slice(0, boardZones.length);
   const all = (on) =>
-    save(
-      {
-        ...config,
-        keyboard_rgb: (on && !!parts.keyboard) || keyboard_rgb,
-        sync_mouse: on && !!parts.mouse,
-        board_rgb: (on && !!parts.board) || board_rgb,
-        zones: config.zones.map((z) => ({ ...z, sync: on })),
-        gpu_rgb: (on && !!parts.gpu) || gpu_rgb,
-        gpu: { ...gpu, sync: on },
-        devices_rgb: (on && snapshot.devices?.length > 0) || config.devices_rgb,
-        device_looks: others.reduce(
-          (c, name) => withLook(c, name, { sync: on }),
-          config,
-        ).device_looks,
-      },
-      on ? "Everything synced" : "Sync off",
-    );
+    save({
+      ...config,
+      keyboard_rgb: (on && !!parts.keyboard) || keyboard_rgb,
+      sync_mouse: on && !!parts.mouse,
+      board_rgb: (on && !!parts.board) || board_rgb,
+      zones: config.zones.map((z) => ({ ...z, sync: on })),
+      gpu_rgb: (on && !!parts.gpu) || gpu_rgb,
+      gpu: { ...gpu, sync: on },
+      devices_rgb: (on && snapshot.devices?.length > 0) || config.devices_rgb,
+      device_looks: others.reduce(
+        (c, name) => withLook(c, name, { sync: on }),
+        config,
+      ).device_looks,
+    });
   const synced =
     (keyboard_rgb || !parts.keyboard) &&
     (sync_mouse || !parts.mouse) &&
@@ -56,7 +53,7 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
       <Panel>
         <SectionTitle
           title="One look for everything"
-          description="Pick a color or effect and every part switched on below changes right away."
+          description="Pick a color or effect and every part switched on below shows it once you apply it."
         />
         <LookControls
           look={sharedLook(config)}
@@ -69,7 +66,6 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
                 // Painted keys would hide a new color, so show it on all of them.
                 painted && part.color ? { ...part, effect: "static" } : part,
               ),
-              "",
             )
           }
         />
@@ -105,7 +101,7 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
                 : "Off, so it shows the lighting saved on the keyboard."
             }
             checked={keyboard_rgb}
-            onChange={(on) => save({ ...config, keyboard_rgb: on }, "")}
+            onChange={(on) => save({ ...config, keyboard_rgb: on })}
           />
         )}
         {parts.mouse && (
@@ -114,7 +110,7 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
             aria-label="Sync Mouse"
             text="Uses its closest built-in effect. Every change is saved to the mouse's memory."
             checked={sync_mouse}
-            onChange={(on) => save({ ...config, sync_mouse: on }, "")}
+            onChange={(on) => save({ ...config, sync_mouse: on })}
           />
         )}
         {parts.gpu && (
@@ -128,10 +124,11 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
             }
             checked={gpu_rgb && gpu.sync}
             onChange={(sync) =>
-              save(
-                { ...config, gpu_rgb: gpu_rgb || sync, gpu: { ...gpu, sync } },
-                "",
-              )
+              save({
+                ...config,
+                gpu_rgb: gpu_rgb || sync,
+                gpu: { ...gpu, sync },
+              })
             }
           />
         )}
@@ -148,7 +145,7 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
             aria-label={`Sync ${name}`}
             disabled={!board_rgb}
             checked={board_rgb && zones[i].sync}
-            onChange={(sync) => save(withZone(config, i, { sync }), "")}
+            onChange={(sync) => save(withZone(config, i, { sync }))}
           />
         ))}
         {others.map((name) => (
@@ -157,7 +154,7 @@ export default function SyncPanel({ config, save, parts, snapshot }) {
             name={name}
             aria-label={`Sync ${name}`}
             checked={lookOf(config, name).sync}
-            onChange={(sync) => save(withLook(config, name, { sync }), "")}
+            onChange={(sync) => save(withLook(config, name, { sync }))}
           />
         ))}
       </Panel>

@@ -8,9 +8,9 @@ What Peripheral Hub works with. The app shows only what it finds in your PC.
 | --- | --- | --- | --- |
 | [Motherboards](motherboards.md) | 700, plus ASUS and ASRock boards | ASRock, ASUS, Gigabyte, MSI | Lights and RGB headers |
 | [Graphics cards](graphics-cards.md) | 807 | ASRock, ASUS, Colorful, EVGA, Gainward, GALAX, Gigabyte, KFA2, Manli, MSI, Palit, PNY, PowerColor, Sapphire, Zotac | Lights |
-| [Keyboards](keyboards.md) | 629 | Akko, ASUS, Attack Shark, Bloody, Cherry, Cooler Master, Corsair, Ducky, Epomaker, EVision, EWEADN, FL Esports, Fnatic, Gamakay, Hator, HyperX, Keychron, Keydous, KiiBoom, Logitech, MageGee, MonsGeek, Razer, Redragon, Roccat, Royalaxe, Skyloong, SteelSeries, Tecware, VGN, Warrior, Womier, Xinmeng, Yunzii | Lights |
-| [Mice](mice.md) | 218 | ASUS, Bloody, Cooler Master, Corsair, Gigabyte, Glorious, HyperX, Logitech, Razer, Redragon, Roccat, SteelSeries | Lights, battery |
-| [Headsets](headsets.md) | 78 | Audeze, Corsair, HyperX, Logitech, Razer, Sony, SteelSeries | Battery, settings like noise cancelling and equalizer, some lights |
+| [Keyboards](keyboards.md) | 629 | Akko, ASUS, Attack Shark, Bloody, Cherry, Cooler Master, Corsair, Ducky, Epomaker, EVision, EWEADN, FL Esports, Fnatic, Gamakay, Hator, HyperX, Keychron, Keydous, KiiBoom, Logitech, MageGee, MonsGeek, Razer, Redragon, Roccat, Royalaxe, Skyloong, SteelSeries, Tecware, VGN, Warrior, Womier, Xinmeng, Yunzii | Lights, polling rate or keys on some |
+| [Mice](mice.md) | 218 | ASUS, Bloody, Cooler Master, Corsair, Gigabyte, Glorious, HyperX, Logitech, Razer, Redragon, Roccat, SteelSeries | Lights, battery, DPI, polling rate and buttons on many |
+| [Headsets](headsets.md) | 79 | Audeze, Corsair, HyperX, Logitech, Razer, Sony, SteelSeries | Battery, settings like noise cancelling and equalizer, some lights |
 | [Mousepads and accessories](accessories.md) | 45 | ASUS, Bloody, Corsair, HyperX, Razer, Roccat, SteelSeries | Lights |
 | [Fans, coolers and light hubs](cooling.md) | 29 | AMD, Corsair, Lian Li, NZXT, Thermaltake | Lights |
 | [RAM](ram.md) | By product line | Corsair, G.Skill, GeIL, HyperX, Kingston, TEAMGROUP, XPG | Lights, with an extra driver |

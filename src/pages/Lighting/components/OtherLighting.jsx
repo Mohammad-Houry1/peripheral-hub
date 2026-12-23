@@ -34,14 +34,7 @@ export default function OtherLighting({ config, save, snapshot, call }) {
           aria-label="Control these lights"
           text="Close the maker's own app first. While it runs, its devices are left alone."
           checked={on}
-          onChange={(devices_rgb) =>
-            save(
-              { ...config, devices_rgb },
-              devices_rgb
-                ? "Other devices' lighting on"
-                : "Other devices' lighting off",
-            )
-          }
+          onChange={(devices_rgb) => save({ ...config, devices_rgb })}
         />
         {others.map((d) => (
           <Row key={d.name} name={d.name} text={d.status} />
@@ -60,7 +53,7 @@ export default function OtherLighting({ config, save, snapshot, call }) {
         <ZonePicker
           config={config}
           lights={live.map((name) => ({ name, zone: lookOf(config, name) }))}
-          onSave={(i, part) => save(withLook(config, live[i], part), "")}
+          onSave={(i, part) => save(withLook(config, live[i], part))}
         />
       )}
     </Stack>

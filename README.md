@@ -54,7 +54,7 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 - `src/pages/`: one folder per page (Overview, Device, Lighting, Profiles, Activity, Fans, Settings), with the parts only that page uses in its `components/`.
 - `src/components/`: parts shared by several pages.
 - Styles: each component has its own `.module.css` beside it. `src/shared.module.css` holds what several use, `src/global.css` the page basics.
-- `src/lighting.js`, `src/readings.js`, `src/sent.js`, `src/updates.js`: effects, colors and profiles; battery and time text; mouse and headset values; the update check.
+- `src/lighting.js`, `src/readings.js`, `src/sent.js`, `src/updates.js`, `src/useDraft.js`: effects, colors and profiles; battery and time text; mouse and headset values; the update check; lighting that isn't applied yet.
 - `src/api.js`: calls to the Rust side, and the simulated ones for the browser preview.
 - `support/`: every supported model, built into the Rust worker. `npm run support` makes the pages in `docs/supported/` from it.
 - `src/devices.js`: icon, drawing and color for each kind of device, default settings and the keyboard layout.
@@ -62,6 +62,7 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 - `src-tauri/src/devices/`: the worker. `mod.rs` runs its threads: `lighting` drives the lights, `lights` those of other brands' devices, and `monitor` handles batteries, alerts, history, and mouse and headset settings. The other files each hold one kind of device, the effects or the history.
 - `src-tauri/src/model.rs`: settings, profiles and battery alert rules.
 - `src-tauri/src/protocol.rs`, `boards.rs`, `peripherals.rs`, `gpu/`: what is sent to the original devices, to motherboards, to other brands' devices (`gear.rs` has the budget brands, mousepads and fans), and to graphics cards. `gpu/fans.rs` reads and controls the cards' fans.
+- `src-tauri/src/tuning.rs`, `devices/tune.rs`: DPI, polling rate, buttons and keys of other brands' mice and keyboards.
 - `src-tauri/src/ram.rs`, `helper.rs`: the lights on memory sticks, and the second copy of the app with administrator rights that they and the fans need.
 - `src-tauri/src/hardware.rs`, `shortcuts.rs`: finding the hardware in this PC, and system-wide shortcuts.
 
@@ -88,13 +89,15 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 - **Updates:** the dashboard asks GitHub for the newest version at most once a day and shows a button if there is one. You can turn this off in Settings.
 - **Tray:** the icon shows the lowest battery among the devices that aren't charging, in green, yellow (low) or red (critical). The menu switches profiles, turns all lights off and mutes notifications.
 - **Notifications:** low and critical battery, 100% while on the cable, cable in or out, device connected or lost, and battery readings paused by Glorious CORE or Razer software. Clicking one opens the dashboard. Muting stops the Windows pop-ups; everything is still logged in Activity, which shows device alerts first and your own commands under "Everything". Command results appear in the dashboard while it is open.
+- **Apply and Reset:** lights, the mouse, headset settings, equalizers and fan speeds only change when you press Apply. Reset fills in the defaults, which you then apply too. Lighting you haven't applied yet waits while you look at other pages, and Discard drops it. Switching profiles, "All lights off" and the app's own settings still work at once.
 - **Headset settings:** noise cancelling, own voice, equalizer, microphone, volume limiter, auto power-off and more, on the headset's page. Each model shows only what it is known to have; the [headset list](docs/supported/headsets.md) says which.
+- **Mouse and keyboard settings:** DPI, polling rate, buttons, keys and sleep of other brands, on the device's page. Each model shows only what it is known to have; the [mouse](docs/supported/mice.md) and [keyboard](docs/supported/keyboards.md) lists say which.
 - **Sleeping devices:** the dashboard and the tray tooltip keep showing the last recorded level, marked "last known". The tray icon shows live readings only.
 - **Battery history:** a reading is saved when it changes, or every 10 minutes if it doesn't. "Time left" uses the average drain of the past 7 days of wireless use.
 
-Not included: automation rules, macros, button remapping, and game and chat balance on headsets.
+Not included: automation rules, macros, button remapping on the Model D and Alloy Origins, and game and chat balance on headsets.
 
-Persistent data is reused from `%LOCALAPPDATA%\PeripheralHub`: `settings.json`, `mouse.json` (the last values sent to the mouse), `headset.json` (the last settings sent to each headset), `keyboard-lights.json` (the own effects of keyboards that need them put back), `battery-history.json`/`.csv`, `notifications.log`. If `settings.json` can't be read, the app keeps a copy as `settings.damaged.json` before starting with defaults. The Barracuda X's last power-off time and the unread marker are kept in the WebView's local storage. The hardware report under Settings has no serial numbers, paths or Bluetooth devices, and is only sent if you send it. There is no cloud account or telemetry; the update check is the only internet request.
+Persistent data is reused from `%LOCALAPPDATA%\PeripheralHub`: `settings.json`, `mouse.json` (the last values sent to the mouse), `headset.json` (the last settings sent to each headset), `tuning.json` (the same for mice that can't report theirs, and what changed keys did before), `keyboard-lights.json` (the own effects of keyboards that need them put back), `battery-history.json`/`.csv`, `notifications.log`. If `settings.json` can't be read, the app keeps a copy as `settings.damaged.json` before starting with defaults. The Barracuda X's last power-off time and the unread marker are kept in the WebView's local storage. The hardware report under Settings has no serial numbers, paths or Bluetooth devices, and is only sent if you send it. There is no cloud account or telemetry; the update check is the only internet request.
 
 ## Validation commands
 

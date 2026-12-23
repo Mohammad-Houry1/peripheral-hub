@@ -19,6 +19,7 @@ mod report;
 mod shortcuts;
 #[cfg(windows)]
 mod studio;
+mod tuning;
 #[cfg(windows)]
 fn main() {
     // A helper with administrator rights; see helper.rs.

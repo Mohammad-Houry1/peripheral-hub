@@ -55,7 +55,7 @@ export default function KeyPainter({ config, save }) {
     if (!stroke) return;
     const end = () => {
       setStroke(null);
-      save({ ...config, keys: stroke.keys, keyboard_rgb: true }, "");
+      save({ ...config, keys: stroke.keys, keyboard_rgb: true });
     };
     const cancel = () => setStroke(null);
     window.addEventListener("pointerup", end);
@@ -77,7 +77,7 @@ export default function KeyPainter({ config, save }) {
           <Button
             variant="default"
             disabled={!Object.keys(config.keys).length}
-            onClick={() => save({ ...config, keys: {} }, "Key colors cleared")}
+            onClick={() => save({ ...config, keys: {} })}
           >
             Clear key colors
           </Button>
@@ -128,14 +128,11 @@ export default function KeyPainter({ config, save }) {
                     onClick={(e) => {
                       // Enter or Space: pointer clicks were handled above.
                       if (e.detail === 0)
-                        save(
-                          {
-                            ...config,
-                            keyboard_rgb: true,
-                            keys: apply(config.keys, led, isBrush(led)),
-                          },
-                          "",
-                        );
+                        save({
+                          ...config,
+                          keyboard_rgb: true,
+                          keys: apply(config.keys, led, isBrush(led)),
+                        });
                     }}
                   >
                     {shifted[label] && (

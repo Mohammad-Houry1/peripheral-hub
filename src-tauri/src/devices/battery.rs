@@ -1,5 +1,6 @@
 //! Batteries of mice and headsets that only have lights and battery in this app.
 use super::*;
+use crate::headset_frames::check;
 
 /// The answers to each step, or as many as came. `fits` tells them from what the device sends on its
 /// own.
@@ -98,6 +99,14 @@ pub fn battery_read(
 }
 fn read_one(d: &Device, api: &HidApi, processes: &[String]) -> Reading {
     let mut controls = controls(d);
+    // Only shown if Windows has it, which doesn't need the headset to be on.
+    controls.retain_mut(|c| {
+        if !d.audio.is_some_and(|a| a.by_sound_card(c.id)) {
+            return true;
+        }
+        c.value = card_voice(&d.usb, None).into_iter().collect();
+        !c.value.is_empty()
+    });
     let reading = read_level(d, api, processes);
     // One that is off doesn't answer these questions either.
     if reading.paused.is_none() && (reading.percent.is_some() || d.battery.is_none()) {
@@ -121,6 +130,15 @@ fn read_level(d: &Device, api: &HidApi, processes: &[String]) -> Reading {
     let Some(battery) = d.battery else {
         return status(true, "Connected. No battery to read.");
     };
+    if battery == Battery::SharkV3 {
+        return status(
+            true,
+            "Connected. It tells its battery level when that changes.",
+        );
+    }
+    if battery == Battery::KrakenV3Pro {
+        return reading(kraken(d).and_then(|h| h.battery()));
+    }
     if battery == Battery::Centurion {
         return reading(centurion(d, api).and_then(|h| h.battery()));
     }
@@ -140,6 +158,7 @@ pub fn logitech_batteries(api: &HidApi) -> Vec<(Kind, Model, Reading)> {
             brand: "Logitech".into(),
             name: d.name.clone(),
             battery: level.is_some(),
+            tunes: d.kind == Kind::Mouse,
             ..Default::default()
         };
         let reading = match level {
@@ -161,4 +180,120 @@ pub fn logitech_batteries(api: &HidApi) -> Vec<(Kind, Model, Reading)> {
         )
     };
     logitech(api, true).into_iter().map(read).collect()
+}
+/// Hears what a BlackShark V3 says about its battery on its own. Asking it can cut its link.
+#[derive(Default)]
+pub struct Listener {
+    dev: Option<HidDevice>,
+    name: String,
+    percent: Option<u8>,
+    cable: Option<bool>,
+    updated: u64,
+}
+impl Listener {
+    /// Starts or stops listening as the headset's receiver comes and goes.
+    pub fn follow(&mut self, api: &HidApi) {
+        let all = hardware::plugged_all(&HEADSETS, false, api);
+        let found = all.iter().find(|d| d.battery == Some(Battery::SharkV3));
+        match (found, &self.dev) {
+            (None, _) => *self = Self::default(),
+            (Some(d), None) => {
+                self.name = d.name.clone();
+                self.dev = d
+                    .audio
+                    .and_then(|a| open_place(api, &d.usb, Some(&[a.place()])));
+            }
+            _ => {}
+        }
+    }
+    /// Takes in what it said since the last time.
+    pub fn listen(&mut self) {
+        let mut b = [0; 64];
+        while let Some(read) = self.dev.as_ref().map(|d| d.read_timeout(&mut b, 0)) {
+            match read {
+                Ok(0) => break,
+                Ok(n) => self.hear(&b[..n], now()),
+                Err(_) => *self = Self::default(),
+            }
+        }
+    }
+    fn hear(&mut self, r: &[u8], now: u64) {
+        // 2 if it says so by itself, 1 if a program asked.
+        let whole = r.len() == 64 && r[0] == 2 && matches!(r[11], 1 | 2) && check(r) == r[62];
+        match (whole.then(|| r[10]), r.get(13)) {
+            (Some(0x21), Some(&level @ 0..=100)) => self.percent = Some(level),
+            (Some(0x2a), Some(&cable @ 0..=1)) => self.cable = Some(cable == 1),
+            // The link is new, so what it said before may be old.
+            (Some(0x20), _) => {
+                (self.percent, self.cable, self.updated) = (None, None, 0);
+                return;
+            }
+            _ => return,
+        }
+        self.updated = now;
+    }
+    /// Puts it on the headset's page, if that's the one.
+    pub fn fill(&self, shown: Option<&Model>, reading: &mut Reading) {
+        let here = shown.is_some_and(|m| m.name == self.name) && reading.paused.is_none();
+        if here && reading.present && self.percent.is_some() {
+            reading.percent = self.percent;
+            reading.cable = self.cable;
+            reading.updated = self.updated;
+            reading.status = "Battery level received".into();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::peripherals::padded;
+    #[test]
+    fn a_blackshark_v3_says_its_level_by_itself() {
+        let says = |register, value| {
+            let mut r = padded(
+                &[2, 2, 0x60, 0, 0, 0, 5, 0, 0, 0x80, register, 2, 1, value],
+                64,
+            );
+            r[62] = check(&r);
+            r
+        };
+        let shark = Model {
+            name: "BlackShark V3".into(),
+            ..Default::default()
+        };
+        let mut l = Listener {
+            name: "BlackShark V3".into(),
+            ..Default::default()
+        };
+        let shown = |l: &Listener| {
+            let mut r = status(true, "Connected");
+            l.fill(Some(&shark), &mut r);
+            (r.percent, r.cable, r.updated)
+        };
+        assert_eq!(shown(&l), (None, None, 0));
+        l.hear(&says(0x21, 84), 5);
+        assert_eq!(shown(&l), (Some(84), None, 5));
+        l.hear(&says(0x2a, 1), 6);
+        assert_eq!(shown(&l), (Some(84), Some(true), 6));
+        // Something else, too much, or damaged.
+        l.hear(&says(0x55, 3), 7);
+        l.hear(&says(0x21, 101), 7);
+        let mut bad = says(0x21, 9);
+        bad[13] = 8;
+        l.hear(&bad, 7);
+        l.hear(&[2, 2], 7);
+        assert_eq!(shown(&l), (Some(84), Some(true), 6));
+        // Not on another headset's page, nor while Razer's app runs.
+        let mut r = status(true, "Connected");
+        l.fill(Some(&Model::default()), &mut r);
+        l.fill(None, &mut r);
+        assert_eq!(r.percent, None);
+        r.paused = Some("Razer software");
+        l.fill(Some(&shark), &mut r);
+        assert_eq!(r.percent, None);
+        // What was known before the link broke may be old.
+        l.hear(&says(0x20, 1), 8);
+        assert_eq!(shown(&l), (None, None, 0));
+    }
 }

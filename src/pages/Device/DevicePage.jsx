@@ -6,13 +6,16 @@ import BatteryLevel from "../../components/BatteryLevel";
 import DeviceArt from "../../components/DeviceArt";
 import KeyboardControls from "../../components/KeyboardControls";
 import KeyPainter from "../../components/KeyPainter";
+import LightBar from "../../components/LightBar";
 import MouseLighting from "../../components/MouseLighting";
 import Panel from "../../components/Panel";
 import Row from "../../components/Row";
 import SectionTitle from "../../components/SectionTitle";
 import Status from "../../components/Status";
 import SwitchRow from "../../components/SwitchRow";
+import { withDefaultLook } from "../../devices";
 import { shownBattery, time, timeLeft } from "../../readings";
+import DeviceSettings from "./components/DeviceSettings";
 import HeadsetSettings from "./components/HeadsetSettings";
 import MouseControls from "./components/MouseControls";
 import css from "./DevicePage.module.css";
@@ -27,9 +30,12 @@ export default function DevicePage({
   write,
   saveToKeyboard,
   setHeadset,
+  tune,
   answers,
+  light,
   call,
 }) {
+  const keyboard = d.full && d.id === "keyboard";
   const battery = d.battery && shownBattery(r, last, config);
   const read = r.updated || last?.time;
   return (
@@ -75,10 +81,11 @@ export default function DevicePage({
           {r.controls?.length > 0 && (
             <HeadsetSettings reading={r} answers={answers} onSet={setHeadset} />
           )}
+          {d.tunes && <DeviceSettings device={d} onApply={tune} />}
           {!d.full && (
             <Panel>
               <SectionTitle title="Other settings" />
-              <Row text="Lights are under Lighting, Other devices, if the app can control them. Everything else stays in the maker's own app." />
+              <Row text="Lights are under Lighting, Other devices, if the app can control them. Anything not on this page stays in the maker's own app." />
             </Panel>
           )}
           {d.full && d.id === "mouse" && (
@@ -96,10 +103,11 @@ export default function DevicePage({
               />
             </>
           )}
-          {d.full && d.id === "keyboard" && (
+          {keyboard && (
             <KeyboardControls
-              config={config}
-              save={save}
+              config={light.config}
+              save={light.edit}
+              unsaved={light.changed}
               saveToKeyboard={saveToKeyboard}
             />
           )}
@@ -128,8 +136,14 @@ export default function DevicePage({
           )}
         </Stack>
       </div>
-      {d.full && d.id === "keyboard" && config.kb_effect === "perkey" && (
-        <KeyPainter config={config} save={save} />
+      {keyboard && light.config.kb_effect === "perkey" && (
+        <KeyPainter config={light.config} save={light.edit} />
+      )}
+      {keyboard && (
+        <LightBar
+          light={light}
+          reset={{ ...withDefaultLook(light.config), keys: {} }}
+        />
       )}
     </Stack>
   );

@@ -2,8 +2,10 @@ import React from "react";
 import { Stack, Tabs } from "@mantine/core";
 import KeyboardControls from "../../components/KeyboardControls";
 import KeyPainter from "../../components/KeyPainter";
+import LightBar from "../../components/LightBar";
 import MouseLighting from "../../components/MouseLighting";
-import { emptyReading } from "../../devices";
+import { defaultConfig, emptyReading, withDefaultLook } from "../../devices";
+import { defaultZone, liveDevices, withLook } from "../../lighting";
 import BoardLighting from "./components/BoardLighting";
 import GpuLighting from "./components/GpuLighting";
 import OtherLighting from "./components/OtherLighting";
@@ -19,8 +21,10 @@ const tabs = [
   { id: "ram", label: "RAM" },
   { id: "devices", label: "Other devices" },
 ];
+// Everything but the mouse is set in `light`, a draft of the settings, until it's applied.
 export default function LightingPage({
-  config,
+  light,
+  config: applied,
   save,
   write,
   saveToKeyboard,
@@ -33,6 +37,7 @@ export default function LightingPage({
   persist,
   ask,
 }) {
+  const { config, edit } = light;
   const own = tabs.filter((t) => parts[t.id]);
   // Sync needs something to sync.
   const shown = tabs.filter(
@@ -42,13 +47,22 @@ export default function LightingPage({
       (id === "ram" && memory) ||
       (id === "sync" && (own.length || config.devices_rgb)),
   );
+  const at = shown.some((t) => t.id === tab) ? tab : shown[0].id;
+  // Each tab's own lights at their defaults.
+  const live = liveDevices(snapshot);
+  const resets = {
+    sync: withDefaultLook(config),
+    keyboard: { ...withDefaultLook(config), keys: {} },
+    board: { ...config, zones: defaultConfig.zones },
+    gpu: { ...config, gpu: defaultConfig.gpu },
+    ram: config.ram_rgb && withLook(config, "RAM", defaultZone),
+    devices:
+      live.length > 0 &&
+      live.reduce((c, name) => withLook(c, name, defaultZone), config),
+  };
   return (
     <>
-      <Tabs
-        value={shown.some((t) => t.id === tab) ? tab : shown[0].id}
-        onChange={setTab}
-        keepMounted={false}
-      >
+      <Tabs value={at} onChange={setTab} keepMounted={false}>
         <Tabs.List mb="md">
           {shown.map(({ id, label }) => (
             <Tabs.Tab key={id} value={id}>
@@ -59,7 +73,7 @@ export default function LightingPage({
         <Tabs.Panel value="sync">
           <SyncPanel
             config={config}
-            save={save}
+            save={edit}
             parts={parts}
             snapshot={snapshot}
           />
@@ -68,26 +82,27 @@ export default function LightingPage({
           <Stack gap="md">
             <KeyboardControls
               config={config}
-              save={save}
+              save={edit}
+              unsaved={light.changed}
               saveToKeyboard={saveToKeyboard}
             />
             {config.kb_effect === "perkey" && (
-              <KeyPainter config={config} save={save} />
+              <KeyPainter config={config} save={edit} />
             )}
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="mouse">
           <MouseLighting
-            key={config.profile}
+            key={applied.profile}
             write={write}
-            config={config}
+            config={applied}
             save={save}
           />
         </Tabs.Panel>
         <Tabs.Panel value="board">
           <BoardLighting
             config={config}
-            save={save}
+            save={edit}
             board={snapshot.board || emptyReading}
             zones={parts.board?.zones.slice(0, config.zones.length)}
           />
@@ -95,7 +110,7 @@ export default function LightingPage({
         <Tabs.Panel value="gpu">
           <GpuLighting
             config={config}
-            save={save}
+            save={edit}
             gpu={snapshot.gpu || emptyReading}
             card={parts.gpu}
           />
@@ -104,7 +119,7 @@ export default function LightingPage({
           <RamLighting
             first={memory}
             config={config}
-            save={save}
+            save={edit}
             persist={persist}
             call={call}
             ask={ask}
@@ -113,12 +128,13 @@ export default function LightingPage({
         <Tabs.Panel value="devices">
           <OtherLighting
             config={config}
-            save={save}
+            save={edit}
             snapshot={snapshot}
             call={call}
           />
         </Tabs.Panel>
       </Tabs>
+      <LightBar light={light} reset={resets[at]} />
     </>
   );
 }

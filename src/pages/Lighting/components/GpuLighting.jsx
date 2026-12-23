@@ -30,12 +30,7 @@ export default function GpuLighting({ config, save, gpu, card }) {
           }
           text={config.gpu_rgb ? gpu.status : "Off"}
           checked={config.gpu_rgb}
-          onChange={(on) =>
-            save(
-              { ...config, gpu_rgb: on },
-              on ? "Graphics card lighting on" : "Graphics card lighting off",
-            )
-          }
+          onChange={(on) => save({ ...config, gpu_rgb: on })}
         />
       </Panel>
       {config.gpu_rgb && (
@@ -49,7 +44,7 @@ export default function GpuLighting({ config, save, gpu, card }) {
               : zoneEffects
           }
           onSave={(part) =>
-            save({ ...config, gpu: { ...config.gpu, ...part } }, "")
+            save({ ...config, gpu: { ...config.gpu, ...part } })
           }
         />
       )}

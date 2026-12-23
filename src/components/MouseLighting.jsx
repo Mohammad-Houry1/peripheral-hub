@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ActionIcon, Button, ColorInput, Select } from "@mantine/core";
 import { Plus, Trash2 } from "lucide-react";
+import ApplyRow from "./ApplyRow";
 import Panel from "./Panel";
 import Row from "./Row";
 import SectionTitle from "./SectionTitle";
@@ -10,8 +11,8 @@ import { hexRgb, mouseEffects, rgbHex, swatches } from "../lighting";
 import { mouseValues } from "../sent";
 
 export default function MouseLighting({ write, config, save }) {
-  const synced = config.sync_mouse;
-  const [sent] = useState(() => mouseValues(config).Lighting),
+  const [synced, setSynced] = useState(config.sync_mouse),
+    [sent] = useState(() => mouseValues(config).Lighting),
     [effect, setEffect] = useState(String(sent?.effect ?? 4)),
     [colors, setColors] = useState(sent?.colors.map(rgbHex) ?? ["#B9F77F"]),
     [rate, setRate] = useState(sent?.rate ?? 50),
@@ -31,6 +32,32 @@ export default function MouseLighting({ write, config, save }) {
     });
   };
   const valid = colors.every((c) => /^#[\da-f]{6}$/i.test(c));
+  const turned = synced !== config.sync_mouse;
+  // With the lights off, only following the keyboard can change.
+  const writes = !synced && !config.lights_off;
+  const apply = () => {
+    if (turned)
+      save({ ...config, sync_mouse: synced }, synced ? "Mouse synced" : "");
+    if (writes)
+      write({
+        Lighting: {
+          effect: +effect,
+          colors: colors.map(hexRgb),
+          rate,
+          brightness,
+          wireless: split ? air : null,
+        },
+      });
+  };
+  const reset = () => {
+    setSynced(false);
+    setEffect("4");
+    setColors(["#B9F77F"]);
+    setRate(50);
+    setBrightness(100);
+    setSplit(false);
+    setAir(100);
+  };
   return (
     <Panel>
       <SectionTitle title="Mouse lighting" />
@@ -43,12 +70,7 @@ export default function MouseLighting({ write, config, save }) {
             : "The mouse follows the keyboard's effect and color."
         }
         checked={synced}
-        onChange={(on) =>
-          save(
-            { ...config, sync_mouse: on },
-            on ? "Mouse synced" : "Mouse sync off",
-          )
-        }
+        onChange={setSynced}
       />
       {!synced && (
         <>
@@ -132,26 +154,15 @@ export default function MouseLighting({ write, config, save }) {
               )}
             </>
           )}
-          <Row text="Saved on the mouse and in your profile when you apply.">
-            <Button
-              disabled={!valid || config.lights_off}
-              onClick={() =>
-                write({
-                  Lighting: {
-                    effect: +effect,
-                    colors: colors.map(hexRgb),
-                    rate,
-                    brightness,
-                    wireless: split ? air : null,
-                  },
-                })
-              }
-            >
-              Apply mouse lighting
-            </Button>
-          </Row>
         </>
       )}
+      <ApplyRow
+        what="mouse lighting"
+        text="Saved on the mouse and in your profile when you apply it. Reset fills in the defaults."
+        disabled={!(turned || writes) || (writes && !valid)}
+        onApply={apply}
+        onReset={reset}
+      />
     </Panel>
   );
 }
