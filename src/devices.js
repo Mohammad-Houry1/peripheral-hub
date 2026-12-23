@@ -29,6 +29,7 @@ export const ownLights = ({ mouse, keyboard, ...parts }) => ({
   ...(mouse?.full && { mouse }),
   ...(keyboard?.full && { keyboard }),
 });
+export const fanHeat = [40, 50, 60, 70, 80];
 export const emptyReading = {
   present: false,
   percent: null,
@@ -62,6 +63,13 @@ const defaults = {
   devices_rgb: false,
   device_looks: {},
   shortcuts: {},
+  // `curve` has a percentage for each of fanHeat.
+  fans: {
+    on: false,
+    by_heat: true,
+    speed: 50,
+    curve: [30, 35, 45, 65, 85],
+  },
   // Off until the saved settings are in: they decide whether to ask.
   check_updates: false,
 };

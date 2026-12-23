@@ -172,6 +172,14 @@ PCI 10DE:2484, subsystem 1458:404E. The lighting chip sits at I2C address 63 on 
 - The app writes only to this exact PCI ID, only after the identity check, and at most 10 colors a second. Four bytes take about 3 ms.
 - To repeat the identity check, run `cargo test card_answers -- --ignored` in `src-tauri`.
 
+## Graphics card fans
+
+- Read through the driver: `nvml.dll` for NVIDIA, `ADL2_New_QueryPMLogData_Get` in `atiadlxx.dll` for AMD (untested). Reading needs no administrator rights.
+- NVIDIA only sets a speed for an administrator (`nvmlDeviceSetFanSpeed_v2`). So the app starts itself again as a helper (`--fans <app's process ID> <settings.json>`) after asking Windows. The helper only reads the settings, checks the temperature every second, and hands the fans back to the card when control is turned off, the app ends or a reading fails.
+- Whatever is chosen, the fans never go below the card's own minimum. They get at least 40% just above 70°C, rising to 100% at 85°C.
+- Reading was checked on the RTX 3070. Setting a speed hasn't been tried on a real card yet: only that the driver refuses without administrator rights.
+- Motherboard fans need a driver with full access to the PC, so they aren't supported.
+
 ## Other brands
 
 Added on 2026-12-23 from public research, and checked against that research by tests of every packet. **None of it has been tried on a real device yet.** The owner has none of these models.

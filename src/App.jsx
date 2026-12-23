@@ -17,6 +17,7 @@ import {
   CircleAlert,
   Info,
   Download,
+  Fan,
   Layers,
   LayoutGrid,
   Lightbulb,
@@ -38,6 +39,7 @@ import ErrorBoundary from "./ErrorBoundary";
 import { glow, profileOf } from "./lighting";
 import ActivityPage from "./pages/Activity/ActivityPage";
 import DevicePage from "./pages/Device/DevicePage";
+import FansPage from "./pages/Fans/FansPage";
 import LightingPage from "./pages/Lighting/LightingPage";
 import OverviewPage from "./pages/Overview/OverviewPage";
 import ProfilesPage from "./pages/Profiles/ProfilesPage";
@@ -53,6 +55,7 @@ const pages = [
   { id: "profiles", name: "Profiles", icon: Layers },
   { id: "activity", name: "Activity", icon: Activity },
 ];
+const fansPage = { id: "fans", name: "Fans", icon: Fan };
 const settings = { id: "settings", name: "Settings", icon: Settings2 };
 // The hardware found on this PC so far, as { mouse: { brand, name, … } }.
 const storedParts = () => {
@@ -83,6 +86,8 @@ export default function App() {
     [mobile, setMobile] = useState(false),
     [history, setHistory] = useState([]),
     [found, setFound] = useState(storedParts),
+    // The first reading of the graphics cards' fans.
+    [fans, setFans] = useState(null),
     [latest, setLatest] = useState(null);
   const fail = (e) => setToast({ text: e?.message ?? String(e), error: true });
   const clearError = () => setToast((t) => (t?.error ? null : t));
@@ -122,6 +127,9 @@ export default function App() {
     state.snapshot.mouse?.updated,
     state.snapshot.headset?.updated,
   ]);
+  useEffect(() => {
+    api.fans().then(setFans, () => {}); // Without an answer there's no Fans page.
+  }, []);
   const ask = state.config.check_updates;
   useEffect(() => {
     if (ask) latestVersion().then(setLatest);
@@ -300,6 +308,7 @@ export default function App() {
   const parts = describe(found);
   const lights = ownLights(parts);
   const devices = [parts.mouse, parts.headset, parts.keyboard].filter(Boolean);
+  const shown = fans?.cards.length ? [...pages, fansPage] : pages;
   const current = devices.find((d) => d.id === page);
   useEffect(() => {
     const now = Object.entries(snapshot)
@@ -357,7 +366,7 @@ export default function App() {
             <Logo />
             <strong>Peripheral Hub</strong>
           </div>
-          <div className={css.navGroup}>{pages.map(nav)}</div>
+          <div className={css.navGroup}>{shown.map(nav)}</div>
           {devices.length > 0 && (
             <div className={css.navGroup}>
               <div className={css.navLabel}>Devices</div>
@@ -398,7 +407,7 @@ export default function App() {
             </ActionIcon>
             <h1 data-tauri-drag-region>
               {
-                [...pages, settings, ...devices].find((p) => p.id === page)
+                [...shown, settings, ...devices].find((p) => p.id === page)
                   ?.name
               }
             </h1>
@@ -494,6 +503,15 @@ export default function App() {
                   setTab={setTab}
                   snapshot={snapshot}
                   call={call}
+                />
+              )}
+              {page === "fans" && (
+                <FansPage
+                  first={fans}
+                  fans={config.fans}
+                  persist={persist}
+                  call={call}
+                  ask={setConfirm}
                 />
               )}
               {page === "profiles" && (

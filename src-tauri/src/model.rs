@@ -110,6 +110,38 @@ impl Default for Zone {
         }
     }
 }
+/// How fast the graphics card's fans turn while the app controls them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Fans {
+    pub on: bool,
+    /// Follow the curve instead of one speed.
+    pub by_heat: bool,
+    pub speed: u8,
+    /// Percent at each of FAN_HEAT.
+    pub curve: Vec<u8>,
+}
+/// The temperatures in °C that the fan curve has a speed for.
+pub const FAN_HEAT: [u16; 5] = [40, 50, 60, 70, 80];
+impl Fans {
+    pub fn fix(&mut self) {
+        self.speed = self.speed.min(100);
+        if self.curve.len() != FAN_HEAT.len() {
+            self.curve = Fans::default().curve;
+        }
+        self.curve.iter_mut().for_each(|s| *s = (*s).min(100));
+    }
+}
+impl Default for Fans {
+    fn default() -> Self {
+        Self {
+            on: false,
+            by_heat: true,
+            speed: 50,
+            curve: vec![30, 35, 45, 65, 85],
+        }
+    }
+}
 /// A key combination that works in any program.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shortcut {
@@ -157,6 +189,7 @@ pub struct Config {
     pub devices_rgb: bool,
     pub device_looks: BTreeMap<String, Zone>,
     pub shortcuts: BTreeMap<String, Shortcut>,
+    pub fans: Fans,
     /// Ask GitHub for a newer version when the dashboard opens.
     pub check_updates: bool,
 }
@@ -188,6 +221,7 @@ impl Default for Config {
             devices_rgb: false,
             device_looks: BTreeMap::new(),
             shortcuts: BTreeMap::new(),
+            fans: Fans::default(),
             check_updates: true,
         }
     }
@@ -210,6 +244,7 @@ impl Config {
         self.gpu.fix();
         self.device_looks.values_mut().for_each(Zone::fix);
         fix_mouse(&mut self.mouse);
+        self.fans.fix();
         let mut taken = std::collections::HashSet::new();
         self.shortcuts.retain(|action, s| {
             SHORTCUTS.contains(&action.as_str())
@@ -309,6 +344,7 @@ impl Config {
             || self.board_rgb && !old.board_rgb
             || self.gpu_rgb && !old.gpu_rgb
             || self.devices_rgb && !old.devices_rgb
+            || self.fans.on && !old.fans.on
             || mouse(self) && !mouse(old)
             || synced(self) && !synced(old)
     }
@@ -810,6 +846,18 @@ mod tests {
         assert_eq!(run(&charged), Some(8.5));
         assert_eq!(run(&steady[..2]), None); // too little data
         assert_eq!(run(&[(0, 80, false), (60, 70, true)]), None); // charging
+    }
+    #[test]
+    fn fans_need_consent_and_sane_values() {
+        let old = Config::default();
+        let mut c = Config::default();
+        c.fans.on = true;
+        assert!(c.needs_consent(&old) && !c.needs_consent(&c.clone()));
+        c.fans.speed = 255;
+        c.fans.curve = vec![1, 2, 250];
+        c.validate();
+        assert_eq!((c.fans.speed, c.fans.curve.len()), (100, 5));
+        assert!(c.fans.curve.iter().all(|s| *s <= 100));
     }
     #[test]
     fn settings_survive_a_damaged_file() {

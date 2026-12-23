@@ -66,6 +66,7 @@ const theme = createTheme({
     ColorSwatch: { defaultProps: { radius: "sm", withShadow: false } },
     InputWrapper: { styles: { error: { fontSize: "13px" } } },
     Modal: {
+      defaultProps: { closeButtonProps: { "aria-label": "Close" } },
       styles: { title: { fontSize: "18px", fontWeight: 600 } },
     },
     Progress: { defaultProps: { size: 4 } },

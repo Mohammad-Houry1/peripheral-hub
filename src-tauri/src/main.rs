@@ -14,6 +14,14 @@ mod shortcuts;
 mod studio;
 #[cfg(windows)]
 fn main() {
+    // The helper with administrator rights; see gpu/fans.rs.
+    let args: Vec<_> = std::env::args_os().collect();
+    if let [_, mode, app, settings] = &args[..] {
+        if mode == "--fans" {
+            let app = app.to_str().and_then(|a| a.parse().ok()).unwrap_or(0);
+            std::process::exit(gpu::fans::helper(app, settings.as_ref()));
+        }
+    }
     studio::run().expect("Peripheral Hub could not start");
 }
 #[cfg(not(windows))]

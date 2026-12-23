@@ -117,6 +117,18 @@ const demo = {
     },
   ],
 };
+// Whether the preview pretends to control the fans.
+let demoFans = false;
+const demoCard = () => ({
+  name: "NVIDIA GeForce RTX 3070",
+  heat: 49,
+  fans: [
+    { percent: 52, rpm: 1270 },
+    { percent: 0, rpm: 0 },
+  ],
+  manual: demoFans,
+  lowest: 30,
+});
 const copy = (x) => JSON.parse(JSON.stringify(x));
 function addNotice(title, body) {
   demo.notices.unshift({ time: now(), title, body, kind: "info" });
@@ -228,6 +240,16 @@ USB devices
 258A:2023 Model D Wireless: Glorious Model D Wireless
   interface 2, page FFFF, usage 0000, sizes 0/0/65
 `),
+  // { cards: [{ name, heat, fans: [{ percent, rpm }], manual, lowest }], running }
+  fans: () =>
+    desktop
+      ? invoke("fans")
+      : Promise.resolve({ cards: [demoCard()], running: demoFans }),
+  // Windows asks for permission first, so this can take a while.
+  startFans: async () => {
+    if (desktop) return invoke("start_fans");
+    demoFans = true;
+  },
   test: () =>
     desktop
       ? invoke("test_notification")

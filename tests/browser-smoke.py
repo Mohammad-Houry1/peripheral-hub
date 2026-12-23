@@ -428,6 +428,7 @@ with sync_playwright() as p:
                 invoke: async (command) => {{
                     window.calls.push(command);
                     if (command === "dashboard") return {json.dumps(demo)};
+                    if (command === "fans") return {{ cards: [], running: false }};
                     return command.endsWith("is_maximized") ? false : [];
                 }},
             }};
@@ -605,6 +606,56 @@ with sync_playwright() as p:
         go(page, "Razer")
         page.get_by_text("Last known, 2 h ago").wait_for(timeout=3000)
 
+    def fans_are_shown_and_controlled():
+        page = fresh()
+        go(page, "Fans")
+        page.get_by_role("heading", name="NVIDIA GeForce RTX 3070").wait_for(timeout=3000)
+        page.get_by_text("1,270 RPM").wait_for(timeout=3000)
+        page.get_by_text("Stopped").wait_for(timeout=3000)
+        # Nothing to set before it's on.
+        assert page.get_by_role("slider").count() == 0
+        page.get_by_role("switch", name="Control the fan speed").dispatch_event("click")
+        page.get_by_role("dialog").get_by_text("Windows then asks", exact=False).wait_for(timeout=3000)
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Fan control on").wait_for(timeout=3000)
+        assert page.get_by_role("slider").count() == 5
+        # Each speed saves itself, and never goes below what the card can do.
+        first = page.get_by_role("slider", name="At 40°C")
+        first.focus()
+        page.keyboard.press("Home")
+        assert first.get_attribute("aria-valuenow") == "30"
+        page.keyboard.press("End")
+        page.get_by_text("One speed", exact=True).click()
+        assert page.get_by_role("slider").count() == 1
+        page.get_by_text("By temperature", exact=True).click()
+        go(page, "Overview")
+        go(page, "Fans")
+        assert first.get_attribute("aria-valuenow") == "100"
+
+    def fan_control_needs_windows_ok():
+        # Declined: it's off again, and says why.
+        page = fresh("/src/api.js", {"demoFans = true;": "throw new Error('Windows needs your OK');"})
+        go(page, "Fans")
+        control = page.get_by_role("switch", name="Control the fan speed")
+        control.dispatch_event("click")
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Windows needs your OK").wait_for(timeout=3000)
+        assert not control.is_checked()
+        # On from last time: the app may only go on once it's asked again.
+        page = fresh("/src/devices.js", {"by_heat: true": "on: true, by_heat: true"})
+        go(page, "Fans")
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Continue").wait_for(state="detached", timeout=4000)
+
+    def cards_without_fan_control():
+        page = fresh("/src/api.js", {"lowest: 30": "lowest: null"})
+        go(page, "Fans")
+        page.get_by_text("The app can only show these fans.").wait_for(timeout=3000)
+        assert page.get_by_role("switch", name="Control the fan speed").count() == 0
+        page = fresh("/src/api.js", {"cards: [demoCard()]": "cards: []"})
+        page.wait_for_timeout(300)
+        assert page.get_by_role("complementary").get_by_role("button", name="Fans").count() == 0
+
     failed = []
     for check in [
         sent_values_are_remembered,
@@ -643,6 +694,9 @@ with sync_playwright() as p:
         backup_and_restore,
         shortcuts_are_recorded,
         window_buttons_share_the_header,
+        fans_are_shown_and_controlled,
+        fan_control_needs_windows_ok,
+        cards_without_fan_control,
     ]:
         try:
             check()

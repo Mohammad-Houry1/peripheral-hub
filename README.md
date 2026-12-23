@@ -48,7 +48,7 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 ## App structure
 
 - `src/App.jsx`: the window around the pages: navigation, saving, sending commands, pop-up messages and confirmations.
-- `src/pages/`: one folder per page (Overview, Device, Lighting, Profiles, Activity, Settings), with the parts only that page uses in its `components/`.
+- `src/pages/`: one folder per page (Overview, Device, Lighting, Profiles, Activity, Fans, Settings), with the parts only that page uses in its `components/`.
 - `src/components/`: parts shared by several pages.
 - Styles: each component has its own `.module.css` beside it. `src/shared.module.css` holds what several use, `src/global.css` the page basics.
 - `src/lighting.js`, `src/readings.js`, `src/sent.js`, `src/updates.js`: effects, colors and profiles; battery and time text; mouse and headset values; the update check.
@@ -58,7 +58,7 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 - `src-tauri/src/studio.rs`: app, tray, settings file, notifications and commands.
 - `src-tauri/src/devices/`: the worker. `mod.rs` runs its threads: `lighting` drives the lights, `lights` those of other brands' keyboards, mice and headsets, and `monitor` handles batteries, alerts, history, and mouse and headset settings. The other files each hold one kind of device, the effects or the history.
 - `src-tauri/src/model.rs`: settings, profiles and battery alert rules.
-- `src-tauri/src/protocol.rs`, `boards.rs`, `peripherals.rs`, `gpu/`: what is sent to the original devices, to motherboards, to other brands' keyboards, mice and headsets, and to graphics cards.
+- `src-tauri/src/protocol.rs`, `boards.rs`, `peripherals.rs`, `gpu/`: what is sent to the original devices, to motherboards, to other brands' keyboards, mice and headsets, and to graphics cards. `gpu/fans.rs` reads and controls the cards' fans.
 - `src-tauri/src/hardware.rs`, `shortcuts.rs`: finding the hardware in this PC, and system-wide shortcuts.
 
 ## What works in the UI and what is experimental
@@ -76,6 +76,7 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 ### Profiles, tray and notifications
 
 - **Profiles:** "Main" always exists, and you can add up to 11 more. A profile stores the keyboard lighting, the mouse's settings and lighting, and the look of each motherboard zone, the graphics card and each other device. Changes are saved to the active one. You can rename a profile, and undo a deletion for a few seconds. You switch profiles yourself: on the Profiles page, from the tray or with a shortcut. There are no automatic, scheduled or per-game profiles.
+- **Fans:** shows the graphics card's temperature and fan speeds. On NVIDIA cards you can also set one speed, or a speed for each temperature. Windows asks for permission each time the app starts controlling them. Fans aren't part of profiles, and motherboard fans aren't supported.
 - **All lights off:** in the top bar, in the tray and as a shortcut. It darkens every light the app controls, and the dashboard names the ones it can't.
 - **Shortcuts:** set your own keys under Settings for lights off, next profile and previous profile. They work in any program and need Ctrl or Alt.
 - **Backup:** Settings saves all settings and profiles to one file and restores them from it.
@@ -98,4 +99,4 @@ cargo test --bin peripheral-hub-studio
 cargo clippy --bin peripheral-hub-studio
 ```
 
-The Rust tests cover the report encoders, sending and retrying mouse settings, every other brand's packets, Logitech against a simulated mouse, shortcuts, lighting running apart from battery work, alert rules, time-left estimate, history thinning, tray icon, settings recovery and profiles. `tests/browser-smoke.py` clicks through the browser preview; it needs Playwright, and also checks that failed writes, damaged saved values, page crashes and invalid settings are handled. GitHub runs the build and all of these checks on every change to `main` (`.github/workflows/checks.yml`). No automated test talks to real devices; see `HARDWARE.md` for what was confirmed by hand.
+The Rust tests cover the report encoders, sending and retrying mouse settings, every other brand's packets, Logitech against a simulated mouse, shortcuts, lighting running apart from battery work, alert rules, time-left estimate, history thinning, fan speed limits, tray icon, settings recovery and profiles. `tests/browser-smoke.py` clicks through the browser preview; it needs Playwright, and also checks that failed writes, damaged saved values, page crashes and invalid settings are handled. GitHub runs the build and all of these checks on every change to `main` (`.github/workflows/checks.yml`). No automated test talks to real devices; see `HARDWARE.md` for what was confirmed by hand.

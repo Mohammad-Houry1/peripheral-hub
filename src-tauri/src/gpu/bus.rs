@@ -76,7 +76,7 @@ pub enum Bus {
     },
 }
 
-unsafe fn library(name: &str) -> Option<HMODULE> {
+pub unsafe fn library(name: &str) -> Option<HMODULE> {
     let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
     let dll = LoadLibraryExW(name.as_ptr(), ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
     (!dll.is_null()).then_some(dll)
@@ -116,7 +116,8 @@ unsafe fn nvidia() -> Option<Vec<(Bus, u32, u32)>> {
     }
     Some(found)
 }
-unsafe fn amd() -> Option<Vec<(Bus, u32, u32)>> {
+/// AMD's library, its handle and the cards.
+unsafe fn adapters() -> Option<(HMODULE, Handle, Vec<Adapter>)> {
     type Create = unsafe extern "C" fn(
         unsafe extern "system" fn(i32) -> *mut c_void,
         i32,
@@ -135,7 +136,6 @@ unsafe fn amd() -> Option<Vec<(Bus, u32, u32)>> {
         mem::transmute(get(c"ADL2_Adapter_NumberOfAdapters_Get".as_ptr())?);
     let info: unsafe extern "C" fn(Handle, *mut Adapter, i32) -> i32 =
         mem::transmute(get(c"ADL2_Adapter_AdapterInfo_Get".as_ptr())?);
-    let transfer: AmdTransfer = mem::transmute(get(c"ADL2_Display_WriteAndReadI2C".as_ptr())?);
     // Kept, because making one is slow. The number is a pointer, which a static can't hold.
     static DRIVER: OnceLock<usize> = OnceLock::new();
     let driver = *DRIVER.get_or_init(|| {
@@ -164,6 +164,12 @@ unsafe fn amd() -> Option<Vec<(Bus, u32, u32)>> {
         seen.push(place);
         new
     });
+    Some((dll, driver, adapters))
+}
+unsafe fn amd() -> Option<Vec<(Bus, u32, u32)>> {
+    let (dll, driver, adapters) = adapters()?;
+    let transfer = GetProcAddress(dll, c"ADL2_Display_WriteAndReadI2C".as_ptr().cast())?;
+    let transfer: AmdTransfer = mem::transmute(transfer);
     let bus = |a: &Adapter| {
         let (pci, sub) = pnp_ids(&a.pnp)?;
         let card = a.index;
@@ -175,6 +181,37 @@ unsafe fn amd() -> Option<Vec<(Bus, u32, u32)>> {
         Some((bus, pci, sub))
     };
     Some(adapters.iter().filter_map(bus).collect())
+}
+/// ADLPMLogDataOutput: whether the card has each sensor, and its value.
+#[repr(C)]
+struct Sensors {
+    size: i32,
+    list: [[i32; 2]; 256],
+}
+impl Sensors {
+    fn value(&self, sensor: usize) -> Option<u32> {
+        let [supported, value] = self.list[sensor];
+        (supported != 0).then_some(value.max(0) as u32)
+    }
+}
+/// The name of every AMD card with its temperature, fan speed per minute and in percent.
+pub fn amd_sensors() -> Vec<(String, [Option<u32>; 3])> {
+    let ask = || unsafe {
+        let (dll, driver, adapters) = adapters()?;
+        let query = GetProcAddress(dll, c"ADL2_New_QueryPMLogData_Get".as_ptr().cast())?;
+        let query: unsafe extern "C" fn(Handle, i32, *mut Sensors) -> i32 = mem::transmute(query);
+        let read = |a: &Adapter| {
+            let mut s: Sensors = mem::zeroed();
+            s.size = mem::size_of::<Sensors>() as i32;
+            let end = a.names[0].iter().position(|c| *c == 0).unwrap_or(256);
+            let name = String::from_utf8_lossy(&a.names[0][..end])
+                .trim()
+                .to_string();
+            (query(driver, a.index, &mut s) >= 0).then(|| (name, [8, 14, 15].map(|i| s.value(i))))
+        };
+        Some(adapters.iter().filter_map(read).collect())
+    };
+    ask().unwrap_or_default()
 }
 /// The IDs in "PCI\VEN_1002&DEV_73BF&SUBSYS_E4381DA2&REV_C1".
 pub fn pnp_ids(pnp: &[u8]) -> Option<(u32, u32)> {
@@ -281,6 +318,7 @@ mod tests {
         // 9 numbers and 6 texts.
         assert_eq!(mem::size_of::<Adapter>(), 9 * 4 + 6 * 256);
         assert_eq!(mem::offset_of!(Adapter, pnp), 8 * 4 + 5 * 256);
+        assert_eq!(mem::size_of::<Sensors>(), 4 + 256 * 8);
     }
     #[test]
     fn ids_of_an_amd_card() {

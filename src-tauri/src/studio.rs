@@ -1,5 +1,6 @@
 use crate::{
     devices::{self, Command, Event, Snapshot},
+    gpu,
     model::{self, Config, Sample},
     shortcuts::Shortcuts,
 };
@@ -266,6 +267,19 @@ fn hardware_report(hub: State<'_, Hub>) -> String {
     let snapshot = now.snapshot.clone();
     drop(now);
     crate::report::text(&snapshot)
+}
+/// The graphics cards' fans, and whether the app controls them now.
+#[tauri::command(async)]
+fn fans() -> serde_json::Value {
+    serde_json::json!({ "cards": gpu::fans::read(), "running": gpu::fans::running() })
+}
+/// Starts controlling them, which has to be turned on in the settings first. Windows asks too.
+#[tauri::command(async)]
+fn start_fans(hub: State<'_, Hub>) -> Result<(), String> {
+    if !hub.data.lock().map_err(|e| e.to_string())?.config.fans.on {
+        return Err("Turn on fan control first.".into());
+    }
+    gpu::fans::start(&model::root().join("settings.json"))
 }
 #[tauri::command]
 fn test_notification(app: AppHandle, hub: State<'_, Hub>) {
@@ -595,6 +609,8 @@ pub fn run() -> tauri::Result<()> {
             set_headset_standby,
             battery_history,
             hardware_report,
+            fans,
+            start_fans,
             test_notification,
             open_page,
             save_backup,

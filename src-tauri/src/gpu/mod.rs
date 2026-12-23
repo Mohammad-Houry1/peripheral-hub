@@ -1,6 +1,7 @@
 //! The light on graphics cards. Only cards in support/graphics-cards.json are touched.
 mod bus;
 mod chips;
+pub mod fans;
 use crate::hardware::{Card, CardChip, CARDS};
 pub use bus::pnp_ids;
 use bus::Bus;

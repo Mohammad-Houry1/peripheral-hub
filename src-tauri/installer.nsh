@@ -16,6 +16,16 @@
   FunctionEnd
 !macroend
 
+; The fan helper runs as administrator, so the installer can't close it and would give up. It ends
+; by itself as soon as the app does.
+!macro NSIS_HOOK_PREINSTALL
+  ${If} $Updating = 1
+    nsis_tauri_utils::KillProcessCurrentUser "${MAINBINARYNAME}.exe"
+    Pop $0
+    Sleep 1500
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ${If} $Updating = 1
     nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
