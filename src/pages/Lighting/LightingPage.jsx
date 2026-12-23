@@ -7,6 +7,7 @@ import { emptyReading } from "../../devices";
 import BoardLighting from "./components/BoardLighting";
 import GpuLighting from "./components/GpuLighting";
 import OtherLighting from "./components/OtherLighting";
+import RamLighting from "./components/RamLighting";
 import SyncPanel from "./components/SyncPanel";
 
 const tabs = [
@@ -15,6 +16,7 @@ const tabs = [
   { id: "mouse", label: "Mouse" },
   { id: "board", label: "Motherboard" },
   { id: "gpu", label: "Graphics card" },
+  { id: "ram", label: "RAM" },
   { id: "devices", label: "Other devices" },
 ];
 export default function LightingPage({
@@ -27,6 +29,9 @@ export default function LightingPage({
   tab,
   setTab,
   call,
+  memory,
+  persist,
+  ask,
 }) {
   const own = tabs.filter((t) => parts[t.id]);
   // Sync needs something to sync.
@@ -34,6 +39,7 @@ export default function LightingPage({
     ({ id }) =>
       parts[id] ||
       id === "devices" ||
+      (id === "ram" && memory) ||
       (id === "sync" && (own.length || config.devices_rgb)),
   );
   return (
@@ -92,6 +98,16 @@ export default function LightingPage({
             save={save}
             gpu={snapshot.gpu || emptyReading}
             card={parts.gpu}
+          />
+        </Tabs.Panel>
+        <Tabs.Panel value="ram">
+          <RamLighting
+            first={memory}
+            config={config}
+            save={save}
+            persist={persist}
+            call={call}
+            ask={ask}
           />
         </Tabs.Panel>
         <Tabs.Panel value="devices">

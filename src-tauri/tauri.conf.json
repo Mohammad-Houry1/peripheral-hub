@@ -19,6 +19,7 @@
     "active": true,
     "targets": ["nsis"],
     "windows": { "nsis": { "installerHooks": "installer.nsh" } },
+    "resources": { "pawnio/COPYING": "PawnIO-modules-license.txt" },
     "icon": ["icons/icon.ico", "icons/icon.png"]
   }
 }

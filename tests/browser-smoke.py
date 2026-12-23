@@ -74,31 +74,6 @@ with sync_playwright() as p:
     def sent_values_are_remembered():
         assert send_dpi(fresh()) == "550"
 
-    def standby(page, apply=True):
-        go(page, "Razer")
-        field = page.get_by_role("textbox", name="Turn off when idle")
-        if apply:
-            field.click()
-            page.get_by_role("option", name="45 minutes").click()
-            page.get_by_role("button", name="Apply", exact=True).click()
-            page.get_by_role("button", name="Confirm", exact=True).click()
-            page.get_by_role("dialog").wait_for(state="hidden")
-            page.wait_for_timeout(300)
-        go(page, "Overview")
-        go(page, "Razer")
-        return field.input_value()
-
-    def failed_values_are_forgotten():
-        assert standby(fresh()) == "45 minutes"
-        assert standby(fresh("/src/api.js", {"error: false": "error: true"})) != "45 minutes"
-
-    def closing_early_keeps_the_value():
-        # The result never arrives, as when the window closes first.
-        page = fresh("/src/api.js", {"new CustomEvent(\"hub-preview-result\"": "new CustomEvent(\"lost\""})
-        standby(page)
-        page.reload(wait_until="networkidle")
-        assert standby(page, apply=False) == "45 minutes"
-
     def damaged_storage_is_ignored():
         for bad in [
             "{",
@@ -252,7 +227,7 @@ with sync_playwright() as p:
         page = fresh()
         go(page, "Lighting")
         tabs = page.get_by_role("tab")
-        assert tabs.all_inner_texts() == ["Sync", "Keyboard", "Mouse", "Motherboard", "Graphics card", "Other devices"], tabs.all_inner_texts()
+        assert tabs.all_inner_texts() == ["Sync", "Keyboard", "Mouse", "Motherboard", "Graphics card", "RAM", "Other devices"], tabs.all_inner_texts()
         page.get_by_role("tab", name="Keyboard").click()
         page.get_by_role("button", name="Save to profile 1").wait_for(timeout=3000)
         page.get_by_role("tab", name="Mouse").click()
@@ -396,11 +371,11 @@ with sync_playwright() as p:
         page.get_by_role("heading", name="Viper Ultimate").wait_for(timeout=3000)
         page.get_by_role("main").get_by_text("72%").first.wait_for(timeout=3000)
         go(page, "Razer Viper Ultimate")
-        page.get_by_text("stay in the maker's own app", exact=False).wait_for(timeout=3000)
+        page.get_by_text("stays in the maker's own app", exact=False).wait_for(timeout=3000)
         assert page.get_by_role("button", name="Send all again").count() == 0
         assert page.get_by_text("Connection").count() == 0
         go(page, "Lighting")
-        assert page.get_by_role("tab").all_inner_texts() == ["Sync", "Keyboard", "Motherboard", "Graphics card", "Other devices"]
+        assert page.get_by_role("tab").all_inner_texts() == ["Sync", "Keyboard", "Motherboard", "Graphics card", "RAM", "Other devices"]
         assert page.get_by_role("switch", name="Sync Mouse").count() == 0
 
     def a_board_that_has_not_answered_yet():
@@ -598,6 +573,106 @@ with sync_playwright() as p:
         page.get_by_role("tab", name="Graphics card").click()
         page.get_by_text("Card Z Test").first.wait_for(timeout=3000)
 
+    # A headset in place of the preview's own.
+    def headset_with(controls, more=""):
+        return {
+            "hours: 50,\n    full: true": "hours: 50,\n    battery: true",
+            "percent: 38,": f"percent: 38, {more} controls: {json.dumps(controls)},",
+        }
+
+    def headset_settings_are_those_it_has():
+        flat = {"id": "eq", "options": list(range(-20, 21)), "bands": [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000], "value": []}
+        controls = [
+            {"id": "noise", "options": [0, 1, 2], "bands": [], "value": [1]},
+            {"id": "sidetone", "options": list(range(11)), "bands": [], "value": [5]},
+            {"id": "mic_noise", "options": [0, 1, 2, 3], "bands": [], "value": []},
+            {"id": "limiter", "options": [0, 1], "bands": [], "value": [1]},
+            {"id": "off", "options": [0, 5, 10], "bands": [], "value": [25]},
+            flat,
+        ]
+        page = fresh("/src/api.js", headset_with(controls))
+        go(page, "Razer")
+        noise = page.get_by_role("textbox", name="Noise cancelling")
+        assert noise.input_value() == "Transparency"
+        # Set in the maker's app to something the list doesn't offer.
+        assert page.get_by_role("textbox", name="Turn off when idle").input_value() == "25 minutes"
+        page.get_by_text("50%").wait_for(timeout=3000)
+        assert page.get_by_role("switch", name="Volume limiter").is_checked()
+        assert page.get_by_role("textbox", name="Microphone noise reduction").input_value() == ""
+        assert page.get_by_text("Bluetooth").count() == 0
+        # Cancelling the question puts the old value back. It's asked once.
+        noise.click()
+        page.get_by_role("option", name="On", exact=True).click()
+        page.get_by_role("button", name="Cancel").click()
+        page.wait_for_timeout(200)
+        assert noise.input_value() == "Transparency"
+        noise.click()
+        page.get_by_role("option", name="On", exact=True).click()
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Headset settings: Preview only", exact=False).wait_for(timeout=3000)
+        page.get_by_role("dialog").wait_for(state="hidden")
+        assert noise.input_value() == "On"
+        page.get_by_role("slider", name="Hear your own voice").press("ArrowRight")
+        page.get_by_text("60%").wait_for(timeout=3000)
+        page.wait_for_timeout(300)
+        assert page.get_by_role("dialog").count() == 0
+        # The equalizer goes out as a whole.
+        page.get_by_role("textbox", name="Equalizer preset").click()
+        page.get_by_role("option", name="Bass").click()
+        assert page.get_by_role("slider", name="32 Hz").input_value() == "7"
+        page.get_by_role("slider", name="32 Hz").press("ArrowUp")
+        assert page.get_by_role("textbox", name="Equalizer preset").input_value() == "Custom"
+        page.get_by_role("button", name="Apply equalizer").click()
+        page.wait_for_timeout(300)
+        go(page, "Overview")
+        go(page, "Razer")
+        assert page.get_by_role("slider", name="32 Hz").input_value() == "8"
+        assert noise.input_value() == "On"
+
+    def barracuda_settings():
+        page = fresh()
+        go(page, "Razer")
+        sound = page.get_by_role("textbox", name="Sound", exact=True)
+        assert sound.input_value() == "Game"
+        assert page.get_by_role("textbox", name="Turn off when idle").input_value() == "15 minutes"
+        assert page.get_by_role("switch", name="Do not disturb").count() == 1
+        assert page.get_by_role("switch", name="Experimental active queries").count() == 1
+        sound.click()
+        assert page.get_by_role("option").all_inner_texts() == ["Flat", "Game", "Music", "Movie", "Custom"]
+        page.get_by_role("option", name="Movie").click()
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("Headset settings: Preview only", exact=False).wait_for(timeout=3000)
+        assert sound.input_value() == "Movie"
+        # Its bands go in whole steps, and only "Flat" is made for them.
+        band = page.get_by_role("slider", name="31 Hz")
+        assert (band.get_attribute("min"), band.get_attribute("max"), band.get_attribute("step")) == ("-10", "10", "2")
+        page.get_by_role("textbox", name="Equalizer preset").click()
+        assert page.get_by_role("option", name="Bass").count() == 0
+
+    def headset_settings_wait_for_the_makers_app():
+        controls = [{"id": "limiter", "options": [0, 1], "bands": [], "value": [1]}]
+        page = fresh("/src/api.js", headset_with(controls, "paused: 'Test app',"))
+        go(page, "Razer")
+        page.get_by_text("Close Test app to change these.").wait_for(timeout=3000)
+        assert page.get_by_role("switch", name="Volume limiter").is_disabled()
+        # One without any only says where its settings are.
+        page = fresh("/src/api.js", headset_with([]))
+        go(page, "Razer")
+        page.get_by_text("stays in the maker's own app").wait_for(timeout=3000)
+        assert page.get_by_role("switch", name="Volume limiter").count() == 0
+
+    def a_refused_headset_setting_goes_back():
+        controls = [{"id": "limiter", "options": [0, 1], "bands": [], "value": [0]}]
+        swaps = {**headset_with(controls), "error: false": "error: true", "c.value = value": "c"}
+        page = fresh("/src/api.js", swaps)
+        go(page, "Razer")
+        limiter = page.get_by_role("switch", name="Volume limiter")
+        limiter.focus()
+        limiter.press("Space")
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.wait_for_timeout(500)
+        assert not limiter.is_checked()
+
     def last_known_battery_is_shown():
         last = "headset_last: { time: now() - 7300, device: 'headset', percent: 49, cable: false }, mouse_est: 14.5"
         page = fresh("/src/api.js", {"percent: 38": "percent: null", "mouse_est: 14.5": last})
@@ -605,6 +680,27 @@ with sync_playwright() as p:
         page.get_by_text("49%").wait_for(timeout=3000)
         go(page, "Razer")
         page.get_by_text("Last known, 2 h ago").wait_for(timeout=3000)
+
+    def memory_lights_are_an_extra():
+        page = fresh()
+        go(page, "Lighting")
+        page.get_by_role("tab", name="RAM").click()
+        page.get_by_text("Kingston KF556C40-16", exact=False).wait_for(timeout=3000)
+        page.get_by_role("switch", name="Control RAM lights").dispatch_event("click")
+        # It says what it takes before anything happens.
+        page.get_by_text("administrator", exact=False).wait_for(timeout=3000)
+        page.get_by_role("button", name="Confirm", exact=True).click()
+        page.get_by_text("RAM lighting on").wait_for(timeout=3000)
+        page.get_by_role("switch", name="Sync RAM with keyboard").wait_for(state="attached", timeout=3000)
+        page.get_by_role("tab", name="Sync").click()
+        page.get_by_role("switch", name="Sync RAM", exact=True).wait_for(state="attached", timeout=3000)
+        # Without the driver it can't be turned on.
+        page = fresh("/src/api.js", {"driver: true": "driver: false"})
+        go(page, "Lighting")
+        page.get_by_role("tab", name="RAM").click()
+        page.get_by_role("button", name="Get PawnIO").wait_for(timeout=3000)
+        page.get_by_text("FACEIT", exact=False).wait_for(timeout=3000)
+        assert page.get_by_role("switch", name="Control RAM lights").is_disabled()
 
     def fans_are_shown_and_controlled():
         page = fresh()
@@ -659,8 +755,6 @@ with sync_playwright() as p:
     failed = []
     for check in [
         sent_values_are_remembered,
-        failed_values_are_forgotten,
-        closing_early_keeps_the_value,
         damaged_storage_is_ignored,
         a_crashing_page_keeps_the_rest,
         settings_save_themselves,
@@ -686,6 +780,10 @@ with sync_playwright() as p:
         hardware_remembered_by_an_older_version,
         another_model_of_the_same_kind,
         last_known_battery_is_shown,
+        headset_settings_are_those_it_has,
+        barracuda_settings,
+        headset_settings_wait_for_the_makers_app,
+        a_refused_headset_setting_goes_back,
         lights_off_everywhere,
         profiles_hold_everything,
         other_devices,
@@ -694,6 +792,7 @@ with sync_playwright() as p:
         backup_and_restore,
         shortcuts_are_recorded,
         window_buttons_share_the_header,
+        memory_lights_are_an_extra,
         fans_are_shown_and_controlled,
         fan_control_needs_windows_ok,
         cards_without_fan_control,

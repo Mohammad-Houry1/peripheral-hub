@@ -1,6 +1,8 @@
 //! The supported hardware. The lists are in support/, one file per kind, so another model that works
 //! like one of these only needs an entry there. HARDWARE.md has the steps.
 use crate::{
+    audio::{Audio, Setting},
+    devices::royuan,
     model::Model,
     peripherals::{Battery, Lamp},
 };
@@ -41,18 +43,33 @@ pub struct Device {
     /// Every way it shows up. For mice with their own page: the cable, then the receiver.
     /// Empty for Logitech, whose devices say what they are.
     pub usb: Vec<Id>,
+    /// Many keyboards of different brands share a USB ID, but each says which board it has.
+    #[serde(default)]
+    pub boards: Vec<u32>,
     /// The app has all its settings, not only lights and battery: a mouse with the Glorious
     /// (Sinowealth) protocol, a headset with the Razer Barracuda one or a HyperX Alloy keyboard.
     #[serde(default)]
     pub full: bool,
     pub light: Option<Lamp>,
     pub battery: Option<Battery>,
+    /// How a headset takes its settings, and which it has.
+    pub audio: Option<Audio>,
+    #[serde(default)]
+    pub can: Vec<Setting>,
     pub connection: Option<String>,
     /// Battery life the maker promises.
     #[serde(rename = "ratedHours")]
     pub hours: Option<u16>,
 }
 impl Device {
+    /// Whether it's plugged in. `boards` is from `royuan::boards`.
+    pub fn here(&self, api: &HidApi, boards: &[(String, u32)]) -> bool {
+        if self.boards.is_empty() {
+            self.usb.iter().any(|id| id.here(api))
+        } else {
+            boards.iter().any(|b| self.boards.contains(&b.1))
+        }
+    }
     pub fn model(&self) -> Model {
         Model {
             brand: self.brand.clone(),
@@ -169,13 +186,16 @@ macro_rules! list {
 list!(MICE, Device, "mice.json");
 list!(HEADSETS, Device, "headsets.json");
 list!(KEYBOARDS, Device, "keyboards.json");
+list!(ACCESSORIES, Device, "accessories.json");
+list!(COOLING, Device, "cooling.json");
 list!(BOARDS, Board, "motherboards.json");
 list!(CARDS, Card, "graphics-cards.json");
 
 /// Those that are plugged in: the ones the app has all settings of, or the others, with a battery
 /// first.
 pub fn plugged_all(list: &'static [Device], full: bool, api: &HidApi) -> Vec<&'static Device> {
-    let here = |d: &&Device| d.full == full && d.usb.iter().any(|id| id.here(api));
+    let boards = royuan::boards(api);
+    let here = |d: &&Device| d.full == full && d.here(api, &boards);
     let mut list: Vec<_> = list.iter().filter(here).collect();
     list.sort_by_key(|d| d.battery.is_none());
     list
@@ -183,10 +203,14 @@ pub fn plugged_all(list: &'static [Device], full: bool, api: &HidApi) -> Vec<&'s
 pub fn plugged(list: &'static [Device], full: bool, api: &HidApi) -> Option<&'static Device> {
     plugged_all(list, full, api).first().copied()
 }
+/// Every device of every list.
+pub fn devices() -> impl Iterator<Item = &'static Device> {
+    let lists = [&*KEYBOARDS, &*MICE, &*HEADSETS, &*ACCESSORIES, &*COOLING];
+    lists.into_iter().flatten()
+}
 /// Every brand in the lists.
 pub fn brands() -> Vec<&'static str> {
-    let devices = MICE.iter().chain(HEADSETS.iter()).chain(KEYBOARDS.iter());
-    let mut list: Vec<&str> = devices.map(|d| &d.brand[..]).collect();
+    let mut list: Vec<&str> = devices().map(|d| &d.brand[..]).collect();
     list.extend(CARDS.iter().map(|c| &c.brand[..]));
     list.sort();
     list.dedup();
@@ -284,18 +308,26 @@ mod tests {
             assert!(!CARDS[..i].iter().any(same), "{} is listed twice", c.name);
         }
         assert!(Id::try_from("258A".to_string()).is_err());
-        let mut seen = vec![];
-        for d in MICE.iter().chain(HEADSETS.iter()).chain(KEYBOARDS.iter()) {
+        let (mut seen, mut numbers) = (vec![], vec![]);
+        for d in devices() {
             let asks = d.light == Some(Lamp::Logitech) || d.battery == Some(Battery::Logitech);
             assert_eq!(d.usb.is_empty(), asks, "{}", d.name);
             assert!(
-                d.full || d.light.is_some() || d.battery.is_some(),
+                d.full || d.light.is_some() || d.battery.is_some() || d.audio.is_some(),
                 "{}",
                 d.name
             );
+            assert_eq!(!d.boards.is_empty(), d.light == Some(Lamp::Royuan));
+            for number in &d.boards {
+                assert!(!numbers.contains(number), "{number} is listed twice");
+                numbers.push(*number);
+            }
             for id in &d.usb {
-                assert!(!seen.contains(id), "{id:?} is listed twice");
-                seen.push(*id);
+                let same = seen
+                    .iter()
+                    .any(|(other, board)| other == id && (d.boards.is_empty() || !board));
+                assert!(!same, "{id:?} is listed twice");
+                seen.push((*id, !d.boards.is_empty()));
             }
             // Every packet can be made, and has a size the device takes.
             if let Some(lamp) = d.light {
@@ -309,7 +341,7 @@ mod tests {
     #[ignore]
     fn this_pc() {
         let api = HidApi::new().unwrap();
-        for list in [&*MICE, &HEADSETS, &KEYBOARDS] {
+        for list in [&*MICE, &HEADSETS, &KEYBOARDS, &ACCESSORIES, &COOLING] {
             for full in [true, false] {
                 println!(
                     "{:?}",

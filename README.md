@@ -12,9 +12,12 @@ Get the Windows installer from the [latest release](https://github.com/Mohammad-
 | --- | --- |
 | [Motherboards](docs/supported/motherboards.md) | ASUS, ASRock, Gigabyte, MSI, by socket: AM5, AM4, LGA 1851, 1700, 1200, 1151 |
 | [Graphics cards](docs/supported/graphics-cards.md) | NVIDIA and AMD cards of ASRock, ASUS, Colorful, EVGA, Gainward, GALAX, Gigabyte, KFA2, Manli, MSI, Palit, PNY, PowerColor, Sapphire, Zotac |
-| [Keyboards](docs/supported/keyboards.md) | ASUS, Corsair, HyperX, Logitech, Razer, SteelSeries |
-| [Mice](docs/supported/mice.md) | ASUS, Corsair, Glorious, HyperX, Logitech, Razer, SteelSeries |
-| [Headsets](docs/supported/headsets.md) | Corsair, HyperX, Logitech, Razer, SteelSeries |
+| [Keyboards](docs/supported/keyboards.md) | ASUS, Corsair, HyperX, Logitech, Razer, SteelSeries, Keychron, and budget brands: Akko, Attack Shark, Epomaker, MonsGeek, Redragon, Yunzii and more |
+| [Mice](docs/supported/mice.md) | ASUS, Bloody, Cooler Master, Corsair, Gigabyte, Glorious, HyperX, Logitech, Razer, Redragon, Roccat, SteelSeries |
+| [Headsets](docs/supported/headsets.md) | Audeze, Corsair, HyperX, Logitech, Razer, Sony, SteelSeries |
+| [Mousepads and accessories](docs/supported/accessories.md) | ASUS, Bloody, Corsair, HyperX, Razer, Roccat, SteelSeries |
+| [Fans, coolers and light hubs](docs/supported/cooling.md) | AMD, Corsair, Lian Li, NZXT, Thermaltake |
+| [RAM](docs/supported/ram.md) | Corsair, G.Skill, GeIL, HyperX, Kingston, TEAMGROUP, XPG. Needs an extra driver |
 
 Models marked ✅ on those pages were tried on real hardware. The others are new and need people to try them. `HARDWARE.md` explains how to add a model.
 
@@ -56,9 +59,10 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 - `support/`: every supported model, built into the Rust worker. `npm run support` makes the pages in `docs/supported/` from it.
 - `src/devices.js`: icon, drawing and color for each kind of device, default settings and the keyboard layout.
 - `src-tauri/src/studio.rs`: app, tray, settings file, notifications and commands.
-- `src-tauri/src/devices/`: the worker. `mod.rs` runs its threads: `lighting` drives the lights, `lights` those of other brands' keyboards, mice and headsets, and `monitor` handles batteries, alerts, history, and mouse and headset settings. The other files each hold one kind of device, the effects or the history.
+- `src-tauri/src/devices/`: the worker. `mod.rs` runs its threads: `lighting` drives the lights, `lights` those of other brands' devices, and `monitor` handles batteries, alerts, history, and mouse and headset settings. The other files each hold one kind of device, the effects or the history.
 - `src-tauri/src/model.rs`: settings, profiles and battery alert rules.
-- `src-tauri/src/protocol.rs`, `boards.rs`, `peripherals.rs`, `gpu/`: what is sent to the original devices, to motherboards, to other brands' keyboards, mice and headsets, and to graphics cards. `gpu/fans.rs` reads and controls the cards' fans.
+- `src-tauri/src/protocol.rs`, `boards.rs`, `peripherals.rs`, `gpu/`: what is sent to the original devices, to motherboards, to other brands' devices (`gear.rs` has the budget brands, mousepads and fans), and to graphics cards. `gpu/fans.rs` reads and controls the cards' fans.
+- `src-tauri/src/ram.rs`, `helper.rs`: the lights on memory sticks, and the second copy of the app with administrator rights that they and the fans need.
 - `src-tauri/src/hardware.rs`, `shortcuts.rs`: finding the hardware in this PC, and system-wide shortcuts.
 
 ## What works in the UI and what is experimental
@@ -66,7 +70,7 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 `HARDWARE.md` lists which commands have been confirmed on real devices and which haven't.
 
 - Glorious Model D Wireless, VID 258A, PID 2012 wired/2023 receiver: battery query and explicit RGB, DPI stages, polling, debounce and sleep-timeout writes. The mouse can't report its settings, so the fields show the last values sent from this PC. Settings that differ from the last ones sent go out when you apply them or switch profile, and wait if the mouse is asleep. The first write asks for confirmation, and the backend always requires a valid battery response on the same HID channel before writing. No claim is made that a successful transfer means hardware acceptance.
-- Razer Barracuda X 2022, VID 1532 PID 0552: passive battery telemetry by default. Active requests are opt-in experimental; can affect audio. Disable and reconnect the receiver if audio drops. Auto power-off (never, or 5 to 60 minutes) can be set and is read back to check. Charge cable state is not proof of battery completion.
+- Razer Barracuda X 2022, VID 1532 PID 0552: passive battery telemetry by default. Active requests are opt-in experimental; can affect audio. Disable and reconnect the receiver if audio drops. Built-in sounds, a 10-band equalizer, do not disturb and auto power-off (never, or 5 to 60 minutes) can be set and are read back to check. The owner confirmed that 0.9.0 works with this headset. Charge cable state is not proof of battery completion.
 - HyperX Alloy Origins Core, VID 03F0 PID 098F: USB presence and opt-in live lighting sent through `HidD_SetOutputReport`. The app animates all 12 effects itself: Static, Per-key, seven animated ones and three that react to key presses. All but the key-press effects can also be saved to one of the keyboard's 3 onboard profiles, with optional game mode, to play without the app. Key positions follow OpenRGB's ANSI table. Optional sync copies the closest match to the Glorious mouse's onboard lighting, and tries again later if the mouse is asleep.
 - Gigabyte RTX 3070 Eagle OC, PCI 10DE:2484, subsystem 1458:404E: opt-in control of the card's light (one color) through NVIDIA's driver while the app runs, synced or with its own effect. The chip answers its identity query, but the owner hasn't confirmed a color change yet.
 - Gigabyte Z890 EAGLE WIFI7 PLUS lighting chip, VID 048D PID 5711: opt-in control of six zones (three addressable headers, the 12 V RGB header, chipset and I/O cover) while the app runs. Each zone follows the keyboard lighting or has its own effect, one color at a time. Pauses while OpenRGB or SignalRGB runs. All zones showed green on the owner's PC on 2026-12-22; red and blue aren't confirmed yet.
@@ -77,18 +81,20 @@ Visit http://localhost:1420. The preview uses simulated readings and says so at 
 
 - **Profiles:** "Main" always exists, and you can add up to 11 more. A profile stores the keyboard lighting, the mouse's settings and lighting, and the look of each motherboard zone, the graphics card and each other device. Changes are saved to the active one. You can rename a profile, and undo a deletion for a few seconds. You switch profiles yourself: on the Profiles page, from the tray or with a shortcut. There are no automatic, scheduled or per-game profiles.
 - **Fans:** shows the graphics card's temperature and fan speeds. On NVIDIA cards you can also set one speed, or a speed for each temperature. Windows asks for permission each time the app starts controlling them. Fans aren't part of profiles, and motherboard fans aren't supported.
+- **RAM lights:** an extra under Lighting > RAM. They need the free PawnIO driver, which FACEIT's anti-cheat blocks, and Windows asks for permission each time the app starts. The app doesn't install the driver.
 - **All lights off:** in the top bar, in the tray and as a shortcut. It darkens every light the app controls, and the dashboard names the ones it can't.
 - **Shortcuts:** set your own keys under Settings for lights off, next profile and previous profile. They work in any program and need Ctrl or Alt.
 - **Backup:** Settings saves all settings and profiles to one file and restores them from it.
 - **Updates:** the dashboard asks GitHub for the newest version at most once a day and shows a button if there is one. You can turn this off in Settings.
 - **Tray:** the icon shows the lowest battery among the devices that aren't charging, in green, yellow (low) or red (critical). The menu switches profiles, turns all lights off and mutes notifications.
 - **Notifications:** low and critical battery, 100% while on the cable, cable in or out, device connected or lost, and battery readings paused by Glorious CORE or Razer software. Clicking one opens the dashboard. Muting stops the Windows pop-ups; everything is still logged in Activity, which shows device alerts first and your own commands under "Everything". Command results appear in the dashboard while it is open.
+- **Headset settings:** noise cancelling, own voice, equalizer, microphone, volume limiter, auto power-off and more, on the headset's page. Each model shows only what it is known to have; the [headset list](docs/supported/headsets.md) says which.
 - **Sleeping devices:** the dashboard and the tray tooltip keep showing the last recorded level, marked "last known". The tray icon shows live readings only.
 - **Battery history:** a reading is saved when it changes, or every 10 minutes if it doesn't. "Time left" uses the average drain of the past 7 days of wireless use.
 
-Not included: automation rules, macros, button remapping, headset EQ, volume and microphone controls.
+Not included: automation rules, macros, button remapping, and game and chat balance on headsets.
 
-Persistent data is reused from `%LOCALAPPDATA%\PeripheralHub`: `settings.json`, `mouse.json` (the last values sent to the mouse), `battery-history.json`/`.csv`, `notifications.log`. If `settings.json` can't be read, the app keeps a copy as `settings.damaged.json` before starting with defaults. The last headset value sent and the unread marker are kept in the WebView's local storage. The hardware report under Settings has no serial numbers, paths or Bluetooth devices, and is only sent if you send it. There is no cloud account or telemetry; the update check is the only internet request.
+Persistent data is reused from `%LOCALAPPDATA%\PeripheralHub`: `settings.json`, `mouse.json` (the last values sent to the mouse), `headset.json` (the last settings sent to each headset), `keyboard-lights.json` (the own effects of keyboards that need them put back), `battery-history.json`/`.csv`, `notifications.log`. If `settings.json` can't be read, the app keeps a copy as `settings.damaged.json` before starting with defaults. The Barracuda X's last power-off time and the unread marker are kept in the WebView's local storage. The hardware report under Settings has no serial numbers, paths or Bluetooth devices, and is only sent if you send it. There is no cloud account or telemetry; the update check is the only internet request.
 
 ## Validation commands
 
@@ -99,4 +105,4 @@ cargo test --bin peripheral-hub-studio
 cargo clippy --bin peripheral-hub-studio
 ```
 
-The Rust tests cover the report encoders, sending and retrying mouse settings, every other brand's packets, Logitech against a simulated mouse, shortcuts, lighting running apart from battery work, alert rules, time-left estimate, history thinning, fan speed limits, tray icon, settings recovery and profiles. `tests/browser-smoke.py` clicks through the browser preview; it needs Playwright, and also checks that failed writes, damaged saved values, page crashes and invalid settings are handled. GitHub runs the build and all of these checks on every change to `main` (`.github/workflows/checks.yml`). No automated test talks to real devices; see `HARDWARE.md` for what was confirmed by hand.
+The Rust tests cover the report encoders, memory lights against simulated sticks, sending and retrying mouse settings, every other brand's packets, Logitech against a simulated mouse, shortcuts, lighting running apart from battery work, alert rules, time-left estimate, history thinning, fan speed limits, tray icon, settings recovery and profiles. `tests/browser-smoke.py` clicks through the browser preview; it needs Playwright, and also checks that failed writes, damaged saved values, page crashes and invalid settings are handled. GitHub runs the build and all of these checks on every change to `main` (`.github/workflows/checks.yml`). No automated test talks to real devices; see `HARDWARE.md` for what was confirmed by hand.

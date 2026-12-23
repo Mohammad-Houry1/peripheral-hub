@@ -77,7 +77,7 @@ fn block(bytes: &[u8], len: usize) -> Write {
     (None, p)
 }
 /// ASUS's newer chip has 16-bit registers: one write says which, the next what goes there.
-fn ene(register: u16, bytes: &[u8]) -> [Write; 2] {
+pub fn ene(register: u16, bytes: &[u8]) -> [Write; 2] {
     let value = match bytes {
         [one] => set(1, *one),
         _ => (Some(3), [&[bytes.len() as u8], bytes].concat()),
@@ -308,9 +308,11 @@ pub fn play(chip: CardChip, lamps: &[u16], look: Look) -> Vec<Write> {
 }
 
 /// Where the LEDs of ASUS's newer chip are, by its firmware's name and settings.
-fn ene_lamps(name: &str, config: &[u8]) -> Vec<u16> {
+pub fn ene_lamps(name: &str, config: &[u8]) -> Vec<u16> {
     let (start, most, count) = match name {
-        "LED-0116" | "AUMA0-E8K4-0101" => (0x8000, 5, config[2]),
+        "LED-0116" | "DIMM_LED-0102" | "DIMM_LED-0103" | "AUMA0-E8K4-0101" => {
+            (0x8000, 5, config[2])
+        }
         "AUDA0-E6K5-0101" | "AUMA0-E6K5-0104" | "AUMA0-E6K5-0105" | "AUMA0-E6K5-0106" => {
             (0x8100, 32, config[2])
         }
@@ -333,7 +335,7 @@ fn zotac_zone(name: &str) -> Option<u16> {
         _ => return None,
     })
 }
-fn text(bytes: &[u8]) -> String {
+pub fn text(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     String::from_utf8_lossy(&bytes[..end]).into()
 }

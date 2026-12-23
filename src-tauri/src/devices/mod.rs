@@ -1,6 +1,7 @@
 //! All device work: one thread for the lights, one for batteries and settings.
 mod battery;
 mod board;
+mod centurion;
 mod effects;
 mod headset;
 pub mod hid;
@@ -9,13 +10,17 @@ mod keyboard;
 mod lights;
 mod logitech;
 mod mouse;
+pub mod royuan;
+mod sound;
 use crate::{
+    audio::Setting,
     gpu::{main_card, Effect, Light, Look},
     hardware::{self, Device, HEADSETS, KEYBOARDS, MICE},
     model::*,
-    peripherals::{key_x, spread, Corsair, Lamp, Level, Packet, Question, Start, ANY},
+    peripherals::{key_x, royuan, spread, Battery, Corsair, Lamp, Level, Packet, Start, ANY, OWN},
     protocol::*,
 };
+pub use effects::{led_colors, zone_play};
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::{
     fs,
@@ -31,8 +36,8 @@ use windows_sys::Win32::{
     System::Diagnostics::ToolHelp::*,
 };
 use {
-    battery::*, board::*, effects::*, headset::*, hid::*, history::*, keyboard::*, lights::*,
-    logitech::*, mouse::*,
+    battery::*, board::*, centurion::*, effects::*, headset::*, hid::*, history::*, keyboard::*,
+    lights::*, logitech::*, mouse::*, sound::*,
 };
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -61,8 +66,8 @@ pub enum Command {
     MouseResend,
     /// Onboard profile 1-3 and the game mode bytes for it.
     KeyboardSave(u8, [u8; 5]),
-    /// Idle minutes before the headset powers off, 0 for never.
-    HeadsetStandby(u8),
+    /// A setting of the headset, as its Control says.
+    HeadsetSet(Setting, Vec<i16>),
     Refresh,
     Exit,
 }
@@ -121,21 +126,27 @@ fn light_status(on: bool, open: bool, paused: Option<&str>, open_app: Option<&st
 /// have a thread each, because one device can take seconds and would freeze the other animations.
 pub fn worker(c: Config, rx: Receiver<Command>, tx: Sender<Event>) {
     let status = Arc::new(Mutex::new(LightStatus::default()));
-    let rgb_status = Arc::new(Mutex::new(vec![]));
+    let rgb_status = Arc::new(Mutex::new([vec![], vec![]]));
     let started = Instant::now();
     let (monitor_tx, monitor_rx) = channel();
-    let (rgb_tx, rgb_rx) = channel();
-    let devices = thread::spawn({
-        let (c, status) = (c.clone(), rgb_status.clone());
-        move || device_lights(c, rgb_rx, started, &status)
-    });
+    let (rgb, devices): (Vec<_>, Vec<_>) = [false, true]
+        .into_iter()
+        .map(|slow| {
+            let (rgb_tx, rgb_rx) = channel();
+            let (c, status) = (c.clone(), rgb_status.clone());
+            let work = move || device_lights(slow, c, rgb_rx, started, &status);
+            (rgb_tx, thread::spawn(work))
+        })
+        .unzip();
     let battery = thread::spawn({
         let (c, tx, status) = (c.clone(), tx.clone(), status.clone());
         move || monitor(c, monitor_rx, tx, &status, &rgb_status)
     });
-    lighting(c, rx, tx, monitor_tx, rgb_tx, started, &status);
+    lighting(c, rx, tx, monitor_tx, rgb, started, &status);
     let _ = battery.join();
-    let _ = devices.join();
+    for thread in devices {
+        let _ = thread.join();
+    }
 }
 /// Drives the keyboard, motherboard and graphics card lights, and passes every other command on
 /// to the battery thread. Returning closes `monitor`, which stops that thread too.
@@ -144,7 +155,7 @@ fn lighting(
     rx: Receiver<Command>,
     tx: Sender<Event>,
     monitor: Sender<Command>,
-    rgb: Sender<Command>,
+    rgb: Vec<Sender<Command>>,
     started: Instant,
     status: &Mutex<LightStatus>,
 ) {
@@ -188,7 +199,9 @@ fn lighting(
                     next_proc = Instant::now();
                 }
                 if matches!(command, Command::Settings(_) | Command::Refresh) {
-                    let _ = rgb.send(command.clone());
+                    for lights in &rgb {
+                        let _ = lights.send(command.clone());
+                    }
                     next_scan = Instant::now();
                 }
                 find_card |= matches!(command, Command::Refresh);
@@ -204,10 +217,7 @@ fn lighting(
             ngenuity = processes
                 .iter()
                 .any(|s| s.contains("ngenuity") || s.contains("openrgb"));
-            rgb_app = processes
-                .iter()
-                .any(|s| s.contains("openrgb") || s == "signalrgb.exe")
-                .then_some("OpenRGB or SignalRGB");
+            rgb_app = hid::rgb_app(&processes);
             next_proc = t + Duration::from_secs(5);
         }
         if ngenuity || !keyboard_on {
@@ -306,7 +316,7 @@ fn monitor(
     rx: Receiver<Command>,
     tx: Sender<Event>,
     lights: &Mutex<LightStatus>,
-    devices: &Mutex<Vec<DeviceLight>>,
+    devices: &Mutex<[Vec<DeviceLight>; 2]>,
 ) {
     let root = root();
     let data = root.join("battery-history.json");
@@ -331,6 +341,11 @@ fn monitor(
             .unwrap_or_default(),
         ..Default::default()
     };
+    let heard_file = root.join("headset.json");
+    let mut heard: Heard = fs::read(&heard_file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
     let save_sent = |list: &[MouseAction]| {
         let _ = write_atomic(&sent, &serde_json::to_vec(list).unwrap_or_default());
     };
@@ -365,14 +380,28 @@ fn monitor(
                         .unwrap_or_else(Instant::now),
                 );
             }
-            Ok(Command::HeadsetStandby(min)) => {
-                let result = match hs.as_mut() {
-                    _ if razer => Err("Close the Razer app first.".into()),
-                    Some(h) => h.standby(min),
-                    None => Err("The headset receiver isn't available.".into()),
+            Ok(Command::HeadsetSet(s, value)) => {
+                let result = match (hs.as_mut(), &api, &headset) {
+                    (Some(h), ..) if !razer => h.set(s, &value),
+                    (_, Some(a), Some(shown)) => set_headset(a, &processes, shown, s, &value),
+                    _ => Err("The headset isn't available.".into()),
                 };
+                if let (Ok(()), Some(shown)) = (&result, &headset) {
+                    for (s, value) in now_set(&snapshot.headset.controls, s, value) {
+                        heard.remember(&shown.name, s, &value);
+                        let mut controls = snapshot.headset.controls.iter_mut();
+                        if let Some(c) = controls.find(|c| c.id == s) {
+                            c.value = value;
+                        }
+                    }
+                    let file = serde_json::to_vec(&heard).unwrap_or_default();
+                    let _ = write_atomic(&heard_file, &file);
+                }
+                // Sent before the result, so the page has the new value by then.
+                snapshot.headset.model = headset.clone();
+                let _ = tx.send(Event::Snapshot(snapshot.clone()));
+                let result = result.map(|()| "Sent to the headset.".into());
                 reply(&tx, &mut snapshot, "Headset settings", result);
-                next_publish = Instant::now();
             }
             Ok(command @ (Command::Settings(_) | Command::MouseResend)) => {
                 match command {
@@ -447,15 +476,16 @@ fn monitor(
                     keyboard = found.or(keyboard);
                     board_here = board_chip(a).is_some();
 
-                    let found = hardware::plugged(&HEADSETS, true, a).map(Device::model);
-                    let gone = found.is_none();
-                    headset = found.or(headset);
+                    let own = hardware::plugged(&HEADSETS, true, a);
+                    let gone = own.is_none();
+                    headset = own.map(Device::model).or(headset);
                     if gone {
                         hs = None;
                         snapshot.headset = status(false, "USB receiver not detected");
                         if let Some((model, reading)) = other(&HEADSETS, Kind::Headset) {
-                            headset = Some(model);
                             snapshot.headset = reading;
+                            heard.fill(&model.name, &mut snapshot.headset.controls);
+                            headset = Some(model);
                         }
                     } else if razer {
                         hs = None;
@@ -470,6 +500,10 @@ fn monitor(
                             snapshot.headset.status =
                                 "Receiver present • vendor HID unavailable".into()
                         }
+                    }
+                    if let Some(d) = own {
+                        snapshot.headset.controls = controls(d);
+                        heard.fill(&d.name, &mut snapshot.headset.controls);
                     }
                 } else {
                     snapshot.message = "HID refresh failed".into()
@@ -488,7 +522,13 @@ fn monitor(
                     h.query();
                     next_head = t + Duration::from_secs(180);
                 }
-                snapshot.headset = h.reading.clone();
+                snapshot.headset = Reading {
+                    controls: h.controls.clone(),
+                    ..h.reading.clone()
+                };
+                if let Some(shown) = &headset {
+                    heard.fill(&shown.name, &mut snapshot.headset.controls);
+                }
                 if snapshot.headset.updated > 0
                     && now().saturating_sub(snapshot.headset.updated) > 600
                 {
@@ -523,7 +563,7 @@ fn monitor(
                     "Not detected"
                 },
             );
-            snapshot.devices = devices.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            snapshot.devices = devices.lock().unwrap_or_else(|e| e.into_inner()).concat();
             snapshot.mouse.model = mouse.clone();
             snapshot.headset.model = headset.clone();
             snapshot.keyboard.model = keyboard.clone();
@@ -656,7 +696,7 @@ mod worker_tests {
             rx,
             events,
             monitor,
-            channel().0,
+            vec![],
             Instant::now(),
             &status,
         );
@@ -679,7 +719,7 @@ mod worker_tests {
             rx,
             events,
             monitor,
-            channel().0,
+            vec![],
             Instant::now(),
             &Mutex::default(),
         );

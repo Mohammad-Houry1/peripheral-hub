@@ -45,7 +45,7 @@ import OverviewPage from "./pages/Overview/OverviewPage";
 import ProfilesPage from "./pages/Profiles/ProfilesPage";
 import SettingsPage from "./pages/Settings/SettingsPage";
 import { isAlert } from "./readings";
-import { remember, same, toList, toMap } from "./sent";
+import { same, toList, toMap } from "./sent";
 import { latestVersion, newer } from "./updates";
 import css from "./App.module.css";
 
@@ -88,7 +88,11 @@ export default function App() {
     [found, setFound] = useState(storedParts),
     // The first reading of the graphics cards' fans.
     [fans, setFans] = useState(null),
-    [latest, setLatest] = useState(null);
+    // The memory, if the app knows lights of its maker.
+    [memory, setMemory] = useState(null),
+    [latest, setLatest] = useState(null),
+    // Counts the headset's answers. Its page then stops showing what was asked for.
+    [answers, setAnswers] = useState(0);
   const fail = (e) => setToast({ text: e?.message ?? String(e), error: true });
   const clearError = () => setToast((t) => (t?.error ? null : t));
   const pull = useCallback(async () => {
@@ -105,17 +109,13 @@ export default function App() {
       fail(e);
     }
   }, []);
-  // Remembered values waiting for their command's result, oldest first: { title, undo }.
-  const waiting = useRef([]);
   useEffect(() => {
     pull();
     const stop = api.subscribe(pull, (r) => {
       // An Undo offer stays; this result is in Activity too.
       setToast((t) => (t?.undo ? t : r));
-      const i = waiting.current.findIndex((w) => w.title === r.title);
-      if (i < 0) return;
-      const [{ undo }] = waiting.current.splice(i, 1);
-      if (r.error) undo();
+      if (r.title === "Headset settings")
+        pull().then(() => setAnswers((n) => n + 1));
     });
     return stop;
   }, [pull]);
@@ -129,6 +129,7 @@ export default function App() {
   ]);
   useEffect(() => {
     api.fans().then(setFans, () => {}); // Without an answer there's no Fans page.
+    api.memory().then(setMemory, () => {});
   }, []);
   const ask = state.config.check_updates;
   useEffect(() => {
@@ -152,19 +153,10 @@ export default function App() {
     return () => clearTimeout(id);
   }, [toast]);
   // Hardware commands answer later, through a "hub-result" event that replaces `pending`.
-  // `sent` is the { title, action } to remember unless the result with that title is an error.
-  const send = (fn, pending, sent) =>
-    call(async () => {
+  const send = (fn, pending) =>
+    call(() => {
       setToast({ text: pending, pending: true });
-      const entry = sent && { title: sent.title, undo: remember(sent.action) };
-      if (entry) waiting.current.push(entry);
-      try {
-        await fn();
-      } catch (e) {
-        waiting.current = waiting.current.filter((w) => w !== entry);
-        entry?.undo();
-        throw e;
-      }
+      return fn();
     });
   const refresh = async () => {
     setBusy(true);
@@ -242,7 +234,7 @@ export default function App() {
                 : "It only changes the color and saves nothing to the card."
             }`,
           others &&
-            "The app then sends colors live to your other keyboards, mice and headsets. It saves nothing on them. Support for most models is new, so if one misbehaves, turn this off and replug it.",
+            "The app then sends colors live to your other devices. It saves nothing on them. Support for most models is new, so if one misbehaves, turn this off and replug it.",
         ]
           .filter(Boolean)
           .join(" "),
@@ -253,6 +245,7 @@ export default function App() {
   // Cancelling also resets controls that already show the change.
   const cancel = () => {
     setConfirm(null);
+    setAnswers((n) => n + 1);
     setState((s) => ({ ...s, config: { ...s.config } }));
   };
   // Saves mouse settings, which also sends them. `all` sends the unchanged ones too.
@@ -283,16 +276,20 @@ export default function App() {
       action: () =>
         call(() => persist(() => settings, true), "Backup restored"),
     });
-  const setStandby = (minutes) =>
+  // Asks before the first one only.
+  const setHeadset = (setting, value) => {
+    const run = () =>
+      send(() => api.headsetSet(setting, value), "Sending to the headset…");
+    if (localStorage.getItem("headsetWrites")) return run();
     setConfirm({
-      title: "Change headset auto power-off?",
-      body: "The headset must be on. Audio may cut out for a few seconds. The headset keeps the setting and the app reads it back to check.",
-      action: () =>
-        send(() => api.headsetStandby(minutes), "Sending to the headset…", {
-          title: "Headset settings",
-          action: { Standby: minutes },
-        }),
+      title: "Change settings on the headset?",
+      body: "The headset has to be on, and keeps what you set. Its sound may cut out for a moment. Support for most models is new and most can't confirm a change, so check that it took effect. You won't be asked again.",
+      action: () => {
+        localStorage.setItem("headsetWrites", "ok");
+        run();
+      },
     });
+  };
   const saveToKeyboard = (profile, gameMode, blockAltTab) =>
     setConfirm({
       title: `Save to keyboard profile ${profile}?`,
@@ -488,7 +485,8 @@ export default function App() {
                   save={save}
                   write={write}
                   saveToKeyboard={saveToKeyboard}
-                  setStandby={setStandby}
+                  setHeadset={setHeadset}
+                  answers={answers}
                   call={call}
                 />
               )}
@@ -503,6 +501,9 @@ export default function App() {
                   setTab={setTab}
                   snapshot={snapshot}
                   call={call}
+                  memory={memory}
+                  persist={persist}
+                  ask={setConfirm}
                 />
               )}
               {page === "fans" && (

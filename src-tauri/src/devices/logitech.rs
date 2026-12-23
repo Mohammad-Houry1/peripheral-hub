@@ -1,7 +1,10 @@
 //! Logitech devices, by HID++ 2.0: each one says what it is and which lights it has, so there is no
 //! list to keep. Colors are only shown, never saved on the device.
 use super::*;
-use crate::peripherals::between;
+use crate::{
+    audio::{Control, Setting},
+    peripherals::between,
+};
 
 /// Marks the answers to this app's questions. Logitech's own software uses others.
 const US: u8 = 0x0b;
@@ -17,9 +20,9 @@ pub trait Wire {
     fn receive(&self, ms: i32) -> Option<Vec<u8>>;
 }
 pub struct Usb {
-    dev: HidDevice,
+    pub dev: HidDevice,
     /// Takes the 64-byte reports of older keyboards.
-    wide: Option<HidDevice>,
+    pub wide: Option<HidDevice>,
 }
 impl Wire for Usb {
     fn send(&self, report: &[u8]) -> bool {
@@ -187,6 +190,81 @@ impl<W: Wire> Logitech<W> {
             }
         }
         None
+    }
+    /// What can be set on a headset, and what it is now.
+    pub fn controls(&self) -> Vec<Control> {
+        let control = |id, options, bands, value| Control {
+            id,
+            options,
+            names: vec![],
+            bands,
+            value,
+        };
+        let level = || {
+            let f = self.feature(0x8300)?;
+            let now = self.call(f, 0, &[])?[0] as i16;
+            Some(control(
+                Setting::Sidetone,
+                (0..=100).collect(),
+                vec![],
+                vec![now],
+            ))
+        };
+        let equalizer = || {
+            let f = self.feature(0x8310)?;
+            let [count, range, _, least, most, ..] = self.call(f, 0, &[])?;
+            // As many as fit in a command.
+            let count = Some(count as usize).filter(|c| (1..=15).contains(c))?;
+            let end = |value: u8, or: i16| if value == 0 { or } else { value as i8 as i16 };
+            let (least, most) = (end(least, -(range as i16)), end(most, range as i16));
+            let mut bands = vec![];
+            while bands.len() < count {
+                let part = self.call(f, 1, &[bands.len() as u8])?;
+                let hertz = part[1..15].chunks(2);
+                bands.extend(hertz.map(|b| u16::from_be_bytes([b[0], b[1]])));
+            }
+            bands.truncate(count);
+            let gains = self.call(f, 2, &[0])?;
+            // It counts whole decibels.
+            let value = gains[..count].iter().map(|g| *g as i8 as i16 * 2).collect();
+            let options = (least..=most).map(|g| g * 2).collect();
+            Some(control(Setting::Eq, options, bands, value))
+        };
+        let off = || {
+            let f = self.power_off()?;
+            let now = self.call(f, 1, &[])?[0] as i16;
+            let options = vec![0, 5, 10, 15, 30, 45, 60, 90];
+            Some(control(Setting::Off, options, vec![], vec![now]))
+        };
+        [level(), equalizer(), off()]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+    /// The first version of this feature only measures the battery.
+    fn power_off(&self) -> Option<u8> {
+        let r = self.call(0, 0, &[0x1f, 0x20])?;
+        (r[0] > 0 && r[2] >= 2).then_some(r[0])
+    }
+    /// False if it doesn't have that setting, or didn't take the value.
+    pub fn set(&self, s: Setting, value: &[i16]) -> bool {
+        let Some(control) = self.controls().into_iter().find(|c| c.id == s) else {
+            return false;
+        };
+        let (feature, function) = match s {
+            Setting::Sidetone => (self.feature(0x8300), 1),
+            Setting::Eq => (self.feature(0x8310), 3),
+            Setting::Off => (self.power_off(), 2),
+            _ => return false,
+        };
+        let args: Vec<u8> = match s {
+            Setting::Eq => {
+                let gains = value.iter().map(|half| (half / 2) as u8);
+                [2].into_iter().chain(gains).collect()
+            }
+            _ => value.iter().map(|v| *v as u8).collect(),
+        };
+        control.takes(value) && feature.is_some_and(|f| self.call(f, function, &args).is_some())
     }
     /// Finds the lights and takes them over.
     pub fn lights(&self) -> Option<Glow> {
@@ -418,5 +496,87 @@ mod tests {
             .all(|p| p[6..].iter().all(|&b| b == 0)));
         d.release();
         assert_eq!(*mouse.claimed.borrow(), [0, 0]);
+    }
+    /// A headset with a sidetone, auto power-off and five equalizer bands.
+    #[derive(Default)]
+    struct Headset {
+        answers: RefCell<Vec<Vec<u8>>>,
+        written: RefCell<Vec<Vec<u8>>>,
+        old: bool,
+    }
+    impl Wire for &Headset {
+        fn send(&self, p: &[u8]) -> bool {
+            let args = &p[4..];
+            let mut r = [0; 16];
+            match (p[2], p[3] >> 4) {
+                (0, 0) => {
+                    // Its number, and the feature's version.
+                    (r[0], r[2]) = match [args[0], args[1]] {
+                        [0x83, 0x00] => (4, 0),
+                        [0x1f, 0x20] => (5, if self.old { 1 } else { 2 }),
+                        [0x83, 0x10] => (6, 0),
+                        _ => (0, 0),
+                    }
+                }
+                (0, 1) => r[2] = args[2],
+                (4, 0) => r[0] = 35,
+                (5, 1) => r[0] = 20,
+                // Up to 12 dB, and the same down.
+                (6, 0) => r[..2].copy_from_slice(&[5, 12]),
+                (6, 1) => r[1..11].copy_from_slice(&[0, 80, 0, 240, 2, 0xee, 8, 0xca, 0x19, 0x64]),
+                (6, 2) => r[..5].copy_from_slice(&[0, 3, 0, 0, 0xf4]),
+                (4, 1) | (5, 2) | (6, 3) => self.written.borrow_mut().push(p[2..].to_vec()),
+                other => panic!("{other:?}"),
+            }
+            let mut answers = self.answers.borrow_mut();
+            answers.push([&p[..4], &r[..]].concat());
+            true
+        }
+        fn receive(&self, _: i32) -> Option<Vec<u8>> {
+            let mut answers = self.answers.borrow_mut();
+            (!answers.is_empty()).then(|| answers.remove(0))
+        }
+    }
+    #[test]
+    fn a_headset_says_what_can_be_set() {
+        let headset = Headset::default();
+        let d = Logitech::meet(&headset, 1).ok().unwrap();
+        let found = d.controls();
+        let values: Vec<_> = found.iter().map(|c| (c.id, c.value.clone())).collect();
+        assert_eq!(
+            values,
+            [
+                (Setting::Sidetone, vec![35]),
+                (Setting::Eq, vec![0, 6, 0, 0, -24]),
+                (Setting::Off, vec![20])
+            ]
+        );
+        assert_eq!(found[1].bands, [80, 240, 750, 2250, 6500]);
+        assert_eq!((found[1].options[0], found[1].options[1]), (-24, -22));
+        assert!(headset.written.borrow().is_empty());
+        assert!(d.set(Setting::Sidetone, &[50]));
+        assert!(d.set(Setting::Off, &[0]));
+        assert!(d.set(Setting::Eq, &[2, 0, 0, 0, -24]));
+        // Not what it has, or more than it takes.
+        assert!(!d.set(Setting::Noise, &[1]));
+        assert!(!d.set(Setting::Sidetone, &[101]));
+        assert!(!d.set(Setting::Eq, &[2, 0]));
+        let written = headset.written.borrow();
+        let written: Vec<_> = written.iter().map(|p| p[2..8].to_vec()).collect();
+        assert_eq!(
+            written,
+            [
+                [50, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 0],
+                [2, 1, 0, 0, 0, 0xf4]
+            ]
+        );
+        // Older ones only measure their battery there.
+        let old = Headset {
+            old: true,
+            ..Default::default()
+        };
+        let d = Logitech::meet(&old, 1).ok().unwrap();
+        assert!(d.controls().iter().all(|c| c.id != Setting::Off));
     }
 }

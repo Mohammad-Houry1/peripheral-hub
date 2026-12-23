@@ -1,8 +1,10 @@
-//! The packets that light and question keyboards, mice and headsets of other brands. Nothing here
+//! The packets that light and question the devices of other brands. Nothing here
 //! saves to a device: what it shows by itself comes back when the app closes or it's replugged.
+use crate::gear::Gear;
+use crate::{audio::Audio, headset_frames::*};
 use serde::Deserialize;
 
-type Rgb = [u8; 3];
+pub type Rgb = [u8; 3];
 
 /// Something to send to a device. The first byte is the report number.
 #[derive(Clone, Debug, PartialEq)]
@@ -11,6 +13,12 @@ pub enum Packet {
     Feature(Vec<u8>),
     /// Milliseconds the device needs before the next one.
     Pause(u64),
+    /// Like Write, but the device doesn't answer it.
+    Tell(Vec<u8>),
+    /// Written, then the answer is fetched as the input report with this number.
+    Poll(Vec<u8>, u8),
+    /// Fetches an input report that only gets the device ready.
+    Wake(u8),
 }
 use Packet::*;
 
@@ -41,6 +49,8 @@ pub enum Lamp {
         keys: Mapping,
     },
     CorsairMouse,
+    /// One color for the whole keyboard; see devices/royuan.rs.
+    Royuan,
     AsusKeys(AsusKeys),
     AsusBar,
     /// The logo, then the wheel, then the glow under the mouse.
@@ -118,6 +128,10 @@ pub enum Lamp {
     },
     /// The device says what it has; see devices/logitech.rs.
     Logitech,
+    /// More brands, mousepads, fans and coolers. Last, because these are looked for if nothing
+    /// above fits.
+    #[serde(untagged)]
+    Gear(Gear),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -213,8 +227,27 @@ pub enum Battery {
     #[serde(rename = "nova7_gen2")]
     Nova7Gen2,
     NovaPro,
+    NovaElite,
+    GameBuds,
     Void,
     Virtuoso,
+    /// The Cloud III Wireless and Cloud II Core Wireless.
+    #[serde(rename = "cloud3")]
+    Cloud3,
+    /// HyperX's Cloud II Wireless and Flight S from when it was Kingston's.
+    Kingston,
+    #[serde(rename = "cloud_alpha2")]
+    CloudAlpha2,
+    #[serde(rename = "shark_v2")]
+    SharkV2,
+    #[serde(rename = "shark_v3_pro")]
+    SharkV3Pro,
+    #[serde(rename = "astro_a50")]
+    AstroA50,
+    Inzone,
+    Maxwell,
+    /// Logitech's newer headsets.
+    Centurion,
 }
 /// A battery level in percent, and whether it's charging.
 pub type Level = (u8, bool);
@@ -510,7 +543,14 @@ impl AsusKeys {
     }
 }
 /// Bytes padded with zeros to the length the device takes.
-fn padded(bytes: &[u8], length: usize) -> Vec<u8> {
+/// A report for a Royuan board. The one that sets the light has its checksum a byte later.
+pub fn royuan(command: &[u8]) -> Vec<u8> {
+    let mut p = padded(&[&[0], command].concat(), 65);
+    let at = if command[0] == 7 { 9 } else { 8 };
+    p[at] = 0xFF - p[..at].iter().fold(0, |a: u8, b| a.wrapping_add(*b));
+    p
+}
+pub fn padded(bytes: &[u8], length: usize) -> Vec<u8> {
     let mut p = bytes.to_vec();
     p.resize(length, 0);
     p
@@ -531,7 +571,9 @@ impl Lamp {
     /// the one with 91-byte feature reports.
     pub fn place(&self) -> Option<&'static [(i32, u16)]> {
         Some(match self {
-            Lamp::Razer { .. } | Lamp::Logitech => return None,
+            // Royuan boards are opened by devices/royuan.rs.
+            Lamp::Razer { .. } | Lamp::Logitech | Lamp::Royuan => return None,
+            Lamp::Gear(gear) => gear.place(),
             Lamp::Corsair { .. } => &[(1, 0xff42)],
             Lamp::Apex { direct: 0x61, .. } => &[(3, 0xffc0)],
             Lamp::Apex { .. } => &[(1, ANY)],
@@ -638,6 +680,8 @@ impl Lamp {
                 .collect(),
             Lamp::Eve => spread(10),
             Lamp::Logitech => vec![],
+            Lamp::Royuan => vec![0.5],
+            Lamp::Gear(gear) => gear.leds(),
         }
     }
     /// Milliseconds until unchanged colors have to be sent again.
@@ -646,6 +690,8 @@ impl Lamp {
             Lamp::Origins | Lamp::Elite2 | Lamp::Origins60 | Lamp::Haste => 500,
             Lamp::FpsPro | Lamp::Raid | Lamp::Surge => 500,
             Lamp::Origins2 | Lamp::AlloyFps | Lamp::AlloyElite | Lamp::Eve => 500,
+            Lamp::Royuan => 500,
+            Lamp::Gear(gear) => gear.keep(),
             _ => 20_000,
         }
     }
@@ -680,6 +726,7 @@ impl Lamp {
     pub fn start(&self) -> Vec<Packet> {
         let old = |bytes: &[u8]| Write(padded(bytes, 65));
         match self {
+            Lamp::Gear(gear) => gear.start(),
             Lamp::CorsairKeys { keys, .. } | Lamp::CorsairZones { keys } => {
                 let app = old(&[0, 7, 5, 2, 0, 3]);
                 let missing: &[u8] = match keys {
@@ -750,6 +797,7 @@ impl Lamp {
     /// Gives the lights back to the device.
     pub fn stop(&self) -> Vec<Packet> {
         match self {
+            Lamp::Gear(gear) => gear.stop(),
             Lamp::Corsair { .. } => vec![self.corsair(&[1, 3, 0, 1])],
             Lamp::Apex { start, .. } => {
                 let own = if *start == Start::Always { 0x41 } else { 0x3b };
@@ -779,6 +827,7 @@ impl Lamp {
             all
         };
         match *self {
+            Lamp::Gear(gear) => gear.paint(colors),
             Lamp::Razer {
                 matrix, id, cols, ..
             } => {
@@ -1085,6 +1134,10 @@ impl Lamp {
                 }
                 all
             }
+            Lamp::Royuan => {
+                let [r, g, b] = colors[0];
+                vec![Feature(royuan(&[0x0E, r, g, b]))]
+            }
             Lamp::Logitech => vec![],
         }
     }
@@ -1109,14 +1162,16 @@ impl Lamp {
 }
 /// Any vendor page.
 pub const ANY: u16 = 0;
+/// The same, and the unassigned ones some headsets use.
+pub const OWN: u16 = 1;
 
 /// What to send for a battery level, and how to read the answers.
 pub struct Question {
     /// The collection to ask, as in Lamp::place.
     pub place: Option<(i32, u16)>,
     pub steps: Vec<Packet>,
-    /// How each answer begins. Others are something the device sent on its own.
-    pub begins: &'static [u8],
+    /// Whether it's the answer to what was sent. Others are something the device sent on its own.
+    pub fits: fn(&[u8], &[u8]) -> bool,
     pub read: fn(&[&[u8]]) -> Option<Level>,
 }
 /// A number of bars out of 4 or 8 as percent.
@@ -1124,22 +1179,25 @@ fn bars(value: u8, most: u8) -> u8 {
     (value.min(most) as u16 * 100 / most as u16) as u8
 }
 impl Battery {
-    /// Battery::Logitech has none here; see devices/logitech.rs.
+    /// Battery::Logitech and Battery::Centurion have none here; see devices/logitech.rs and
+    /// devices/centurion.rs.
     pub fn question(self) -> Question {
-        let ask = |place, steps: &[&[u8]], length, begins, read| Question {
+        type Fits = fn(&[u8], &[u8]) -> bool;
+        const FIRST: Fits = |_, _| true;
+        let ask = |place, steps: &[&[u8]], length, fits: Fits, read| Question {
             place: Some(place),
             steps: steps.iter().map(|s| Write(padded(s, length))).collect(),
-            begins,
+            fits,
             read,
         };
         const STATUS: &[u8] = &[0, 0xb0];
-        let nova = |read| ask((3, 0xffc0), &[STATUS], 64, &[0xb0], read);
+        let nova = |read| ask((3, 0xffc0), &[STATUS], 64, |_, r| r[0] == 0xb0, read);
         match self {
-            Battery::Logitech => ask((-1, ANY), &[], 0, &[], |_| None),
+            Battery::Logitech | Battery::Centurion => ask((-1, ANY), &[], 0, FIRST, |_| None),
             Battery::Razer(id) => Question {
                 place: None,
                 steps: vec![razer(id, 2, 7, 0x80, &[]), razer(id, 2, 7, 0x84, &[])],
-                begins: &[],
+                fits: FIRST,
                 read: |r| {
                     let value = |r: &[u8], command| {
                         (r.len() > 10 && r[1] == 2 && r[7..9] == [7, command]).then(|| r[10])
@@ -1153,7 +1211,7 @@ impl Battery {
                 (-1, 0xff90),
                 &[&[6, 0xff, 0xbb, 2], &[6, 0xff, 0xbb, 3]],
                 52,
-                &[6, 0xff, 0xbb],
+                |s, r| Audio::Cloud2.fits(s, r),
                 |r| {
                     let value = |r: &[u8], command, at: usize| {
                         (r.get(3) == Some(&command)).then(|| r.get(at).copied())?
@@ -1170,7 +1228,7 @@ impl Battery {
                     &[12, 2, 3, 1, 0, 0x48],
                 ],
                 64,
-                &[12],
+                |_, r| r[0] == 12,
                 |r| {
                     let value = |i: usize| r.get(i)?.get(6).copied();
                     (value(0)? == 2).then_some((value(1)?, value(2)? == 1))
@@ -1180,13 +1238,13 @@ impl Battery {
                 (-1, ANY),
                 &[&[0x21, 0xbb, 3], &[0x21, 0xbb, 12], &[0x21, 0xbb, 11]],
                 31,
-                &[],
+                FIRST,
                 |r| {
                     let value = |i: usize| r.get(i)?.get(3).copied();
                     (value(0)? != 1).then_some((value(2)?, value(1)? == 1))
                 },
             ),
-            Battery::CloudFlight => ask((-1, ANY), &[&[0x21, 0xff, 5]], 20, &[], |r| {
+            Battery::CloudFlight => ask((-1, ANY), &[&[0x21, 0xff, 5]], 20, FIRST, |r| {
                 let r = r.first()?;
                 if ![15, 20].contains(&r.len()) {
                     return None;
@@ -1206,25 +1264,29 @@ impl Battery {
                 );
                 (volts <= 0x100b).then_some((level, false))
             }),
-            Battery::Arctis1 => ask((3, 0xff43), &[&[6, 0x12]], 31, &[], |r| {
+            Battery::Arctis1 => ask((3, 0xff43), &[&[6, 0x12]], 31, FIRST, |r| {
                 let r = r.first()?;
                 (*r.get(2)? != 1).then_some((*r.get(3)?, false))
             }),
-            Battery::Arctis7 => ask((5, 0xff43), &[&[6, 0x18]], 31, &[], |r| {
+            Battery::Arctis7 => ask((5, 0xff43), &[&[6, 0x18]], 31, FIRST, |r| {
                 Some((*r.first()?.get(2)?, false))
             }),
             Battery::Arctis7Plus => nova(|r| {
                 let r = r.first()?;
                 (*r.get(1)? != 1).then_some((bars(*r.get(2)?, 4), *r.get(3)? == 1))
             }),
-            Battery::Arctis9 => ask((0, ANY), &[&[0, 0x20]], 31, &[], |r| {
+            Battery::Arctis9 => ask((0, ANY), &[&[0, 0x20]], 31, FIRST, |r| {
                 let r = r.first()?;
                 let level = r.get(3)?.saturating_sub(0x64);
                 Some((bars(level, 0x9a - 0x64), *r.get(4)? == 1))
             }),
-            Battery::ArctisPro => ask((0, ANY), &[&[0x41, 0xaa], &[0x40, 0xaa]], 31, &[], |r| {
-                (*r.first()?.first()? != 2).then_some((bars(*r.get(1)?.first()?, 4), false))
-            }),
+            Battery::ArctisPro => ask(
+                (0, ANY),
+                &[&[0, 0x41, 0xaa], &[0, 0x40, 0xaa]],
+                31,
+                FIRST,
+                |r| (*r.first()?.first()? != 2).then_some((bars(*r.get(1)?.first()?, 4), false)),
+            ),
             Battery::Nova5 => nova(|r| {
                 let r = r.first()?;
                 (*r.get(1)? != 2).then_some((*r.get(3)?, *r.get(4)? == 1))
@@ -1239,22 +1301,119 @@ impl Battery {
                 let state = *r.get(3)?;
                 (state != 0).then_some((r[2], state < 3))
             }),
-            Battery::NovaPro => ask((4, ANY), &[&[6, 0xb0]], 31, &[], |r| {
+            Battery::NovaPro => ask((4, ANY), &[&[6, 0xb0]], 31, FIRST, |r| {
                 let r = r.first()?;
                 let state = *r.get(15)?;
                 (state != 1).then_some((bars(r[6], 8), state == 2))
             }),
-            Battery::Void => ask((-1, 0xffc5), &[&[0xc9, 0x64]], 2, &[0x64], |r| {
+            Battery::NovaElite => ask(
+                (3, 0xffc0),
+                &[&[1, 0xb0]],
+                64,
+                |_, r| r.starts_with(&[1, 0xb0]),
+                |r| {
+                    let r = r.first()?;
+                    let state = *r.get(15)?;
+                    (state != 1).then_some((r[6], state == 2))
+                },
+            ),
+            // Left and right. One in its case may say 0.
+            Battery::GameBuds => nova(|r| {
                 let r = r.first()?;
-                let state = *r.get(4)?;
-                // The top bit says that the microphone is up.
-                (state != 0).then_some((r[2] & 0x7f, state == 4 || state == 5))
+                let levels = [*r.get(5)?, *r.get(6)?];
+                Some((levels.into_iter().filter(|l| *l > 0).min()?, false))
             }),
+            Battery::Void => ask(
+                (-1, 0xffc5),
+                &[&[0xc9, 0x64]],
+                2,
+                |_, r| r[0] == 0x64,
+                |r| {
+                    let r = r.first()?;
+                    let state = *r.get(4)?;
+                    // The top bit says that the microphone is up.
+                    (state != 0).then_some((r[2] & 0x7f, state == 4 || state == 5))
+                },
+            ),
+            Battery::Cloud3 => ask(
+                (3, OWN),
+                &[&[0x66, 0x82], &[0x66, 0x89], &[0x66, 0x8a]],
+                62,
+                |s, r| Audio::Cloud3.fits(s, r),
+                |r| {
+                    let known = r.first()?[2] == 1 && r.get(1)?[2..4] != [0, 0];
+                    known.then_some((r[1][4], r.get(2).is_some_and(|r| r[2] == 1)))
+                },
+            ),
+            Battery::Kingston => Question {
+                place: Some((-1, ANY)),
+                steps: vec![Wake(6), kingston(2, 0), kingston(3, 0)],
+                fits: |s, r| Audio::Kingston.fits(s, r),
+                read: |r| {
+                    let cable = r.get(1).is_some_and(|r| r.get(4) == Some(&1));
+                    Some((*r.first()?.get(7)?, cable))
+                },
+            },
+            Battery::CloudAlpha2 => ask(
+                Audio::CloudAlpha2.place(),
+                &[&[0x52, 1], &[0x50, 2]],
+                64,
+                |s, r| Audio::CloudAlpha2.fits(s, r),
+                |r| (r.first()?[2] == 1).then_some((r.get(1)?[2], r[1][3] == 1)),
+            ),
+            Battery::SharkV2 => Question {
+                place: Some(Audio::SharkV2.place()),
+                steps: [
+                    &shark_v2_remote(true)[..],
+                    &shark_v2_remote(true),
+                    &[shark_v2(0x21, &[])],
+                    &shark_v2_remote(true),
+                    &[shark_v2(0x2a, &[])],
+                    &shark_v2_remote(false),
+                ]
+                .concat(),
+                fits: |s, r| Audio::SharkV2.fits(s, r),
+                read: |r| {
+                    let value = |i: usize| r.get(i).filter(|r| r[14] == 1).map(|r| r[15]);
+                    Some((value(0)?, value(1) == Some(1)))
+                },
+            },
+            Battery::SharkV3Pro => Question {
+                place: Some(Audio::SharkV3Pro.place()),
+                steps: vec![shark_v3(0x21, &[]), shark_v3(0x2a, &[])],
+                fits: |s, r| Audio::SharkV3Pro.fits(s, r),
+                read: |r| {
+                    let value = |i: usize| r.get(i).filter(|r| r[12] == 1).map(|r| r[13]);
+                    Some((value(0)?, value(1) == Some(1)))
+                },
+            },
+            Battery::AstroA50 => Question {
+                place: Some(Audio::AstroA50.place()),
+                steps: vec![astro(6, 0x0c, &[])],
+                fits: |s, r| Audio::AstroA50.fits(s, r),
+                read: |r| Some((*r.first()?.get(6)?, *r[0].get(8)? != 0)),
+            },
+            // 255 percent while it's off.
+            Battery::Inzone => Question {
+                place: Some(Audio::Inzone.place()),
+                steps: vec![inzone(4, &[])],
+                fits: |s, r| Audio::Inzone.fits(s, r),
+                read: |r| {
+                    let level = *r.first()?.get(14)?;
+                    (level <= 100).then_some((level, r[0][13] != 0))
+                },
+            },
+            Battery::Maxwell => Question {
+                place: Some(Audio::Maxwell.place()),
+                steps: vec![maxwell(&[0xd6, 0x0c, 0])],
+                fits: |s, r| Audio::Maxwell.fits(s, r),
+                read: |r| Some((*r.first()?.get(11)?, false)),
+            },
             Battery::Virtuoso => ask(
                 (-1, 0xff42),
                 &[&[2, 9, 2, 15], &[2, 9, 2, 16]],
                 64,
-                &[1],
+                |_, r| r[0] == 1,
                 |r| {
                     let value = |i: usize| {
                         let r = r.get(i)?;
@@ -1601,6 +1760,19 @@ mod tests {
         assert_eq!(p[..7], [0, 0x0b, 0, 1, 2, 3, 1]);
     }
     #[test]
+    fn royuan_frames() {
+        // As the maker's own program sends them.
+        let live = [7, 21, 4, 4, 0, 0xFA, 0xFF, 0xFA];
+        assert_eq!(
+            royuan(&live)[..10],
+            [0, 7, 21, 4, 4, 0, 0xFA, 0xFF, 0xFA, 0xE8]
+        );
+        let red = Lamp::Royuan.paint(1, &[[255, 0, 0]]);
+        assert_eq!(red.len(), 1);
+        assert_eq!(bytes(&red[0])[..9], [0, 0x0E, 0xFF, 0, 0, 0, 0, 0, 0xF2]);
+        assert_eq!((bytes(&red[0]).len(), Lamp::Royuan.leds().len()), (65, 1));
+    }
+    #[test]
     fn hyperx_frames() {
         let feature = |p: &Packet| match p {
             Feature(b) => b.clone(),
@@ -1699,6 +1871,21 @@ mod tests {
             ask(Battery::Arctis9, &[&[0, 0, 0, 0x9a, 0]]),
             Some((100, false))
         );
+        // The number of its reports is 0, which Windows wants in front.
+        assert_eq!(
+            Battery::ArctisPro.question().steps,
+            [&[0, 0x41, 0xaa], &[0, 0x40, 0xaa]].map(|p| Write(padded(p, 31)))
+        );
+        let mut elite = [0; 64];
+        (elite[0], elite[1], elite[6], elite[15]) = (1, 0xb0, 80, 8);
+        assert_eq!(ask(Battery::NovaElite, &[&elite]), Some((80, false)));
+        elite[15] = 1;
+        assert_eq!(ask(Battery::NovaElite, &[&elite]), None);
+        // The emptier earbud, of those that are out of the case.
+        let buds = |left, right| ask(Battery::GameBuds, &[&[0xb0, 0, 0, 3, 3, left, right]]);
+        assert_eq!(buds(70, 65), Some((65, false)));
+        assert_eq!(buds(70, 0), Some((70, false)));
+        assert_eq!(buds(0, 0), None);
         // The top bit says the microphone is up.
         assert_eq!(
             ask(Battery::Void, &[&[0x64, 0, 0x80 | 40, 0, 1]]),
@@ -1712,6 +1899,59 @@ mod tests {
             ),
             Some((75, true))
         );
+        // Answers with something at some places.
+        let r = |all: &[(usize, u8)]| {
+            let mut r = [0; 64];
+            all.iter().for_each(|&(at, value)| r[at] = value);
+            r
+        };
+        let on = r(&[(0, 0x66), (1, 0x82), (2, 1)]);
+        let level = r(&[(1, 0x89), (2, 0x0f), (4, 65)]);
+        let cable = r(&[(1, 0x8a), (2, 1)]);
+        assert_eq!(
+            ask(Battery::Cloud3, &[&on, &level, &cable]),
+            Some((65, true))
+        );
+        assert_eq!(ask(Battery::Cloud3, &[&r(&[]), &level, &cable]), None);
+        assert_eq!(ask(Battery::Cloud3, &[&on, &r(&[(4, 65)]), &cable]), None);
+        let kingston = [r(&[(7, 80)]), r(&[(4, 1)])];
+        assert_eq!(
+            ask(Battery::Kingston, &[&kingston[0], &kingston[1]]),
+            Some((80, true))
+        );
+        let on = |on| r(&[(0, 0x53), (1, 1), (2, on)]);
+        let level = r(&[(0, 0x51), (1, 2), (2, 90), (3, 1)]);
+        assert_eq!(
+            ask(Battery::CloudAlpha2, &[&on(1), &level]),
+            Some((90, true))
+        );
+        assert_eq!(ask(Battery::CloudAlpha2, &[&on(0), &level]), None);
+        let shark = |at: usize, value| r(&[(at - 1, 1), (at, value)]);
+        assert_eq!(
+            ask(Battery::SharkV2, &[&shark(15, 70), &shark(15, 1)]),
+            Some((70, true))
+        );
+        assert_eq!(ask(Battery::SharkV2, &[&r(&[(15, 70)])]), None);
+        assert_eq!(
+            ask(Battery::SharkV3Pro, &[&shark(13, 70), &shark(13, 0)]),
+            Some((70, false))
+        );
+        assert_eq!(
+            ask(Battery::AstroA50, &[&r(&[(6, 55), (8, 1)])]),
+            Some((55, true))
+        );
+        assert_eq!(ask(Battery::Inzone, &[&r(&[(14, 45)])]), Some((45, false)));
+        // It's off.
+        assert_eq!(ask(Battery::Inzone, &[&r(&[(14, 0xff)])]), None);
+        assert_eq!(ask(Battery::Maxwell, &[&r(&[(11, 85)])]), Some((85, false)));
+        // They only take what fits.
+        let q = Battery::Inzone.question();
+        let Write(sent) = &q.steps[0] else { panic!() };
+        assert_eq!(
+            sent[..13],
+            [2, 12, 1, 0, 0xfc, 8, 0x96, 0xc3, 0x41, 4, 1, 4, 1]
+        );
+        assert!(!(q.fits)(sent, &r(&[])));
         // A reply that is too short is no answer.
         assert_eq!(ask(Battery::Nova7, &[&[0xb0]]), None);
         assert_eq!(ask(Battery::Nova7, &[]), None);

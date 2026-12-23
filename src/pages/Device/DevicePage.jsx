@@ -13,8 +13,8 @@ import SectionTitle from "../../components/SectionTitle";
 import Status from "../../components/Status";
 import SwitchRow from "../../components/SwitchRow";
 import { shownBattery, time, timeLeft } from "../../readings";
+import HeadsetSettings from "./components/HeadsetSettings";
 import MouseControls from "./components/MouseControls";
-import Standby from "./components/Standby";
 import css from "./DevicePage.module.css";
 
 export default function DevicePage({
@@ -26,7 +26,8 @@ export default function DevicePage({
   save,
   write,
   saveToKeyboard,
-  setStandby,
+  setHeadset,
+  answers,
   call,
 }) {
   const battery = d.battery && shownBattery(r, last, config);
@@ -71,10 +72,13 @@ export default function DevicePage({
           </dl>
         </Panel>
         <Stack gap="md">
+          {r.controls?.length > 0 && (
+            <HeadsetSettings reading={r} answers={answers} onSet={setHeadset} />
+          )}
           {!d.full && (
             <Panel>
-              <SectionTitle title="Settings" />
-              <Row text="For this model the app does battery and lights, where it has them. Lights are under Lighting, Other devices. All other settings stay in the maker's own app." />
+              <SectionTitle title="Other settings" />
+              <Row text="Lights are under Lighting, Other devices, if the app can control them. Everything else stays in the maker's own app." />
             </Panel>
           )}
           {d.full && d.id === "mouse" && (
@@ -101,16 +105,15 @@ export default function DevicePage({
           )}
           {d.full && d.id === "headset" && (
             <Panel>
-              <SectionTitle title="Battery and sound" />
+              <SectionTitle title="Battery and volume" />
               <SwitchRow
                 name="Experimental active queries"
                 text="Asks the receiver for battery every 3 minutes, which can interrupt audio. Turned off, readings only arrive when the level changes, roughly every 30 minutes."
                 checked={config.headset_queries}
                 onChange={(on) => save({ ...config, headset_queries: on })}
               />
-              <Standby onApply={setStandby} />
               <Row
-                name="Volume, mic and EQ"
+                name="Volume and microphone"
                 text="These stay in Windows sound settings."
               >
                 <Button

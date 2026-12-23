@@ -12,11 +12,9 @@ pub fn mouse_reply(b: &[u8]) -> Option<(u8, bool)> {
         None
     }
 }
-/// Idle minutes the Barracuda X accepts for auto power-off; 0 is never.
-pub const STANDBY: [u8; 6] = [0, 5, 15, 30, 45, 60];
-/// leag/razer-barracuda, tested there on 1532:0552: SET `ac`, read back with GET `2c`.
-pub fn standby_set(min: u8) -> Option<[u8; 5]> {
-    STANDBY.contains(&min).then_some([4, 0xac, 0, 1, min])
+/// Reads and writes one of the Barracuda X's registers. leag/razer-barracuda has the framing.
+pub fn barracuda_read(register: u8) -> [u8; 4] {
+    [3, register, 0, 0]
 }
 pub fn razer_frame(seq: u8, group: u8, body: &[u8]) -> [u8; 64] {
     let mut b = [0; 64];
@@ -63,17 +61,20 @@ impl Stream {
         frames
     }
 }
-pub fn telemetry(f: &[u8], selector: u8, kind: u8) -> Option<u8> {
-    if f.len() == 14
-        && f.starts_with(&[0x50, 0x49, 8])
-        && f[10] == selector
-        && f[11] == kind
-        && f[12] == 1
-    {
-        Some(f[13])
-    } else {
-        None
-    }
+pub fn barracuda_write(register: u8, data: &[u8]) -> Vec<u8> {
+    let n = data.len() as u8;
+    [&[3 + n, register | 0x80, 0, n], data].concat()
+}
+/// What a frame says about a register. Kind 1 is an answer, 2 comes on its own.
+pub fn field(f: &[u8], register: u8, kind: u8) -> Option<&[u8]> {
+    let n = *f.get(12)? as usize;
+    (f.len() == 13 + n && f.starts_with(&[0x50, 0x49, 8]) && f[10..12] == [register, kind])
+        .then(|| &f[13..])
+}
+pub fn telemetry(f: &[u8], register: u8, kind: u8) -> Option<u8> {
+    field(f, register, kind)
+        .filter(|data| data.len() == 1)
+        .map(|data| data[0])
 }
 pub fn link(f: &[u8]) -> Option<bool> {
     let x = if f.len() == 14 && f[2] == 8 && f[10..13] == [0x20, 2, 1] {
@@ -357,6 +358,13 @@ mod tests {
         let f = s.feed(&b);
         assert_eq!(telemetry(&f[0], 0x21, 1), Some(78));
         assert_eq!(telemetry(&f[0], 0x21, 2), None);
+        // One with several values isn't a single one.
+        let bands = [0x50, 0x49, 8, 0, 0, 0, 0, 0, 5, 0, 0x15, 1, 2, 5, 9];
+        assert_eq!(field(&bands, 0x15, 1), Some(&[5, 9][..]));
+        assert_eq!(telemetry(&bands, 0x15, 1), None);
+        assert_eq!(field(&bands[..14], 0x15, 1), None);
+        assert_eq!(barracuda_write(0x2c, &[30]), [4, 0xac, 0, 1, 30]);
+        assert_eq!(barracuda_write(0x15, &[5, 9]), [5, 0x95, 0, 2, 5, 9]);
     }
     #[test]
     fn sizes() {

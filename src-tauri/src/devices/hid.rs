@@ -41,6 +41,19 @@ pub fn caps(
         ok.then_some(c)
     }
 }
+/// Fetches an input report, for devices that don't send theirs on their own.
+pub fn input_report(dev: &HidDevice, number: u8) -> Option<Vec<u8>> {
+    use windows_sys::Win32::{Devices::HumanInterfaceDevice::*, Foundation::CloseHandle};
+    let info = dev.get_device_info().ok()?;
+    let mut b = vec![0; caps(&info)?.InputReportByteLength as usize];
+    *b.first_mut()? = number;
+    unsafe {
+        let h = open_raw(&info, 0xC000_0000)?; // GENERIC_READ | GENERIC_WRITE
+        let done = HidD_GetInputReport(h, b.as_mut_ptr().cast(), b.len() as u32) != 0;
+        CloseHandle(h);
+        done.then_some(b)
+    }
+}
 pub fn status(present: bool, msg: &str) -> Reading {
     Reading {
         present,
@@ -71,6 +84,11 @@ pub fn process_names() -> Vec<String> {
         v
     }
 }
+/// The program for all brands that would fight over every light, if one is running.
+pub fn rgb_app(processes: &[String]) -> Option<&'static str> {
+    let runs = |p: &String| p.contains("openrgb") || p == "signalrgb.exe";
+    processes.iter().any(runs).then_some("OpenRGB or SignalRGB")
+}
 /// The program of a device's maker that would fight over it, if one is running. Those of graphics
 /// card makers keep sending colors too.
 pub fn maker_app(brand: &str, processes: &[String]) -> Option<&'static str> {
@@ -80,6 +98,21 @@ pub fn maker_app(brand: &str, processes: &[String]) -> Option<&'static str> {
         "Corsair" => (&["icue"], "Corsair iCUE"),
         "SteelSeries" => (&["steelseries"], "SteelSeries GG"),
         "HyperX" => (&["ngenuity"], "HyperX NGENUITY"),
+        "Cooler Master" | "AMD" => (&["masterplus"], "Cooler Master MasterPlus"),
+        "Sony" => (&["inzone"], "INZONE Hub"),
+        "Audeze" => (&["audeze"], "Audeze's own app"),
+        "Roccat" => (&["roccat_swarm", "roccat swarm"], "Roccat Swarm"),
+        "Bloody" => (&["bloody"], "Bloody's own app"),
+        "NZXT" => (&["nzxt cam"], "NZXT CAM"),
+        "Lian Li" => (&["l-connect"], "L-Connect"),
+        "Thermaltake" => (&["tt rgb plus", "ttrgbplus"], "TT RGB PLUS"),
+        // Memory. Kingston's keeps a service running.
+        "Kingston" => (
+            &["fury ctrl", "furyctrl", "furycontroller"],
+            "Kingston FURY CTRL",
+        ),
+        "G.Skill" => (&["trident z lighting"], "Trident Z Lighting Control"),
+        "XPG" => (&["xpg-prime", "xpg prime"], "XPG PRIME"),
         "Zotac" => (&["firestorm"], "Zotac FireStorm"),
         // Not its server, which keeps running after Precision is closed.
         "EVGA" => (&["precisionx_x", "evgaprecision"], "EVGA Precision X1"),
@@ -90,6 +123,13 @@ pub fn maker_app(brand: &str, processes: &[String]) -> Option<&'static str> {
         "GALAX" | "KFA2" => (&["xtreme tuner", "xtremetuner"], "Xtreme Tuner"),
         "Sapphire" => (&["trixx"], "Sapphire TriXX"),
         "PowerColor" => (&["devilzone"], "PowerColor DevilZone"),
+        // Behind the driver apps of all keyboards on Royuan boards.
+        _ if KEYBOARDS
+            .iter()
+            .any(|k| k.brand == brand && !k.boards.is_empty()) =>
+        {
+            (&["iot_driver"], "the keyboard's own driver")
+        }
         _ => return None,
     };
     let runs = |p: &String| names.iter().any(|n| p.contains(n));
@@ -163,6 +203,7 @@ pub fn open_units(
                 [-1, d.interface_number()].contains(&interface)
                     && match page {
                         ANY => d.usage_page() >= 0xff00,
+                        OWN => d.usage_page() >= 0x100,
                         page => d.usage_page() == page,
                     }
             })

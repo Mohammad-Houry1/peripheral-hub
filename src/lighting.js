@@ -190,6 +190,7 @@ export const profileShows = (c) =>
   c.board_rgb ||
   c.gpu_rgb ||
   c.devices_rgb ||
+  c.ram_rgb ||
   c.mouse.length > 0;
 // How a device without its own page is lit: like everything else until it gets a look of its own.
 export const lookOf = (config, name) =>

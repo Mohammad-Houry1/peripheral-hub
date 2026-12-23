@@ -3,6 +3,7 @@
 //! helper with those rights, which follows the app's settings and ends with it.
 use super::bus::{amd_sensors, library};
 use crate::{
+    helper::{app_process, Helper},
     model::{Fans, FAN_HEAT},
     peripherals::between,
 };
@@ -12,12 +13,11 @@ use std::{
     mem,
     path::Path,
     ptr,
-    sync::{Mutex, OnceLock},
+    sync::OnceLock,
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED, HANDLE, WAIT_TIMEOUT},
+    Foundation::WAIT_TIMEOUT,
     System::{LibraryLoader::GetProcAddress, Threading::*},
-    UI::{Shell::*, WindowsAndMessaging::GetForegroundWindow},
 };
 
 type Card = *mut c_void;
@@ -227,10 +227,9 @@ impl Drop for GiveBack<'_> {
 /// The helper: sets the fans until the app with this process ID ends or turns them off.
 /// Its exit code is 0 unless something failed.
 pub fn helper(app: u32, settings: &Path) -> i32 {
-    let app = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, app) };
-    if app.is_null() {
+    let Some(app) = app_process(app) else {
         return 1;
-    }
+    };
     let mut cards = Nvidia::all();
     cards.retain(|c| c.lowest().is_some());
     if cards.is_empty() {
@@ -269,61 +268,16 @@ pub fn helper(app: u32, settings: &Path) -> i32 {
     0
 }
 
-/// The running helper's process, as a number because a static can't hold a pointer.
-static HELPER: Mutex<usize> = Mutex::new(0);
-fn alive(helper: usize) -> bool {
-    helper != 0 && unsafe { WaitForSingleObject(helper as HANDLE, 0) } == WAIT_TIMEOUT
-}
-/// Whether the app controls the fans now. Not while Windows still asks.
+static HELPER: Helper = Helper::new();
+/// Whether the app controls the fans now.
 pub fn running() -> bool {
-    HELPER.try_lock().is_ok_and(|h| alive(*h))
+    HELPER.running()
 }
 /// Starts the helper. Windows asks the user first.
 pub fn start(settings: &Path) -> Result<(), String> {
-    let mut helper = HELPER.lock().unwrap_or_else(|e| e.into_inner());
-    if alive(*helper) {
-        return Ok(());
-    }
-    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let (verb, exe) = (wide("runas"), wide(&exe.to_string_lossy()));
-    let args = format!("--fans {} \"{}\"", std::process::id(), settings.display());
-    let args = wide(&args);
-    let process = unsafe {
-        let mut info: SHELLEXECUTEINFOW = mem::zeroed();
-        info.cbSize = mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-        // Otherwise the question can hide behind the taskbar.
-        info.hwnd = GetForegroundWindow();
-        info.lpVerb = verb.as_ptr();
-        info.lpFile = exe.as_ptr();
-        info.lpParameters = args.as_ptr();
-        if ShellExecuteExW(&mut info) == 0 {
-            return Err(match GetLastError() {
-                ERROR_CANCELLED => {
-                    "Windows needs your OK to change fan speeds. Nothing changed.".into()
-                }
-                error => format!("Couldn't start fan control: Windows error {error}"),
-            });
-        }
-        info.hProcess
-    };
-    // It ends at once if the card refuses.
-    let mut code = 0;
-    unsafe {
-        if WaitForSingleObject(process, 1500) != WAIT_TIMEOUT {
-            GetExitCodeProcess(process, &mut code);
-            CloseHandle(process);
-            return Err(format!(
-                "The graphics card doesn't let the app set its fans ({code})."
-            ));
-        }
-        if *helper != 0 {
-            CloseHandle(*helper as HANDLE);
-        }
-    }
-    *helper = process as usize;
-    Ok(())
+    HELPER.start("--fans", settings, 1500, |code| {
+        format!("The graphics card doesn't let the app set its fans ({code}).")
+    })
 }
 
 #[cfg(test)]

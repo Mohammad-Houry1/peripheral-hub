@@ -1,7 +1,9 @@
 use crate::{
+    audio::Setting,
     devices::{self, Command, Event, Snapshot},
     gpu,
     model::{self, Config, Sample},
+    ram,
     shortcuts::Shortcuts,
 };
 use serde::Serialize;
@@ -219,15 +221,17 @@ fn resend_mouse(hub: State<'_, Hub>) -> Result<(), String> {
     hub.tx.send(Command::MouseResend).map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn set_headset_standby(hub: State<'_, Hub>, minutes: u8, confirmed: bool) -> Result<(), String> {
+fn set_headset(
+    hub: State<'_, Hub>,
+    setting: Setting,
+    value: Vec<i16>,
+    confirmed: bool,
+) -> Result<(), String> {
     if !confirmed {
         return Err("Explicit confirmation required".into());
     }
-    if crate::protocol::standby_set(minutes).is_none() {
-        return Err("Unsupported headset setting".into());
-    }
     hub.tx
-        .send(Command::HeadsetStandby(minutes))
+        .send(Command::HeadsetSet(setting, value))
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -281,6 +285,19 @@ fn start_fans(hub: State<'_, Hub>) -> Result<(), String> {
     }
     gpu::fans::start(&model::root().join("settings.json"))
 }
+/// The memory whose lights the app may control, if this PC has some, and how that's going.
+#[tauri::command(async)]
+fn memory() -> Option<ram::Memory> {
+    ram::state()
+}
+/// Starts controlling them, like the fans.
+#[tauri::command(async)]
+fn start_memory(hub: State<'_, Hub>) -> Result<(), String> {
+    if !hub.data.lock().map_err(|e| e.to_string())?.config.ram_rgb {
+        return Err("Turn on the memory's lights first.".into());
+    }
+    ram::start(&model::root().join("settings.json"))
+}
 #[tauri::command]
 fn test_notification(app: AppHandle, hub: State<'_, Hub>) {
     push_notice(
@@ -298,6 +315,7 @@ fn open_page(page: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     let address = match page {
         "sound" => "ms-settings:sound",
+        "pawnio" => "https://pawnio.eu/",
         "download" => "https://github.com/Mohammad-Houry1/peripheral-hub/releases/latest",
         "supported" => {
             "https://github.com/Mohammad-Houry1/peripheral-hub/blob/main/docs/supported/README.md"
@@ -606,11 +624,13 @@ pub fn run() -> tauri::Result<()> {
             refresh_devices,
             resend_mouse,
             save_keyboard,
-            set_headset_standby,
+            set_headset,
             battery_history,
             hardware_report,
             fans,
             start_fans,
+            memory,
+            start_memory,
             test_notification,
             open_page,
             save_backup,

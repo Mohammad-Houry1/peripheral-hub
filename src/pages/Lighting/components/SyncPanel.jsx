@@ -16,7 +16,7 @@ import {
 } from "../../../lighting";
 
 export default function SyncPanel({ config, save, parts, snapshot }) {
-  const others = liveDevices(snapshot);
+  const others = [...liveDevices(snapshot), ...(config.ram_rgb ? ["RAM"] : [])];
   const { board_rgb, gpu, gpu_rgb, keyboard_rgb, sync_mouse } = config;
   const boardZones = parts.board?.zones ?? [];
   const zones = config.zones.slice(0, boardZones.length);

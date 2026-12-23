@@ -1,5 +1,6 @@
-//! Razer Barracuda headsets: battery and auto power-off.
+//! Razer Barracuda headsets: battery and settings.
 use super::*;
+use crate::audio::{self, Control, Setting};
 
 pub fn headset_collection(d: &DeviceInfo) -> bool {
     HEADSETS.iter().any(|h| h.full && h.usb[0].is(d))
@@ -12,6 +13,8 @@ pub struct Headset {
     frames: Stream,
     seq: u8,
     pub reading: Reading,
+    /// Its settings, with the values it has told so far.
+    pub controls: Vec<Control>,
 }
 impl Headset {
     pub fn open(api: &HidApi) -> Option<Self> {
@@ -33,6 +36,7 @@ impl Headset {
             frames: Stream::default(),
             seq: 0,
             reading: status(true, "Receiver present • waiting for telemetry"),
+            controls: HEADSETS.iter().find(|h| h.full).map_or(vec![], controls),
         })
     }
     pub fn consider(&mut self, f: &[u8]) {
@@ -158,34 +162,55 @@ impl Headset {
         }
         out.ok_or(NO_REPLY)
     }
-    /// One family-8 command; returns the single value byte of its reply.
-    pub fn ask(&mut self, body: &[u8], ms: u64) -> Option<u8> {
-        let selector = body[1];
-        self.exchange(8, body, ms, |f, _| telemetry(f, selector, 1).is_some())
-            .and_then(|f| telemetry(&f, selector, 1))
+    /// Reads one of the headset's registers.
+    fn ask(&mut self, register: u8) -> Option<Vec<u8>> {
+        let answers = |f: &[u8], _| field(f, register, 1).is_some();
+        let f = self.exchange(8, &barracuda_read(register), 1200, answers)?;
+        field(&f, register, 1).map(<[u8]>::to_vec)
     }
-    pub fn standby(&mut self, min: u8) -> Result<String, String> {
-        let Some(set) = standby_set(min) else {
-            return Err("Unsupported headset setting.".into());
-        };
-        match self.routed(|h| {
-            h.ask(&set, 1200);
-            h.ask(&[3, 0x2c, 0, 0], 1200)
-        }) {
-            Ok(Some(v)) if v == min && min == 0 => Ok("Auto power-off is now off.".into()),
-            Ok(Some(v)) if v == min => Ok(format!("Turns off after {min} idle minutes.")),
-            Ok(Some(v)) => Err(format!("The headset kept its old setting: {v} minutes.")),
-            Ok(None) => Err("Sent, but the headset didn't confirm it.".into()),
-            Err(e) => Err(e.into()),
+    /// Asks for a setting's value and keeps it.
+    fn learn(&mut self, s: Setting) -> Option<Vec<i16>> {
+        let data = self.ask(audio::barracuda_register(s)?)?;
+        let c = self.controls.iter_mut().find(|c| c.id == s)?;
+        c.value = audio::barracuda_value(s, &data);
+        Some(c.value.clone())
+    }
+    /// Changes a setting and reads it back.
+    pub fn set(&mut self, s: Setting, value: &[i16]) -> Result<(), String> {
+        let takes = |c: &Control| c.id == s && c.takes(value);
+        let writes = audio::barracuda(s, value).filter(|_| self.controls.iter().any(takes));
+        let writes = writes.ok_or("Unsupported headset setting.")?;
+        let kept = self.routed(|h| {
+            for (register, data) in &writes {
+                let set = register | 0x80;
+                let answers = |f: &[u8], _| field(f, set, 1).is_some();
+                h.exchange(8, &barracuda_write(*register, data), 1200, answers);
+            }
+            if s == Setting::Eq {
+                h.learn(Setting::Preset);
+            }
+            h.learn(s)
+        })?;
+        match kept {
+            Some(kept) if kept == value => Ok(()),
+            Some(_) => Err("The headset kept its old setting.".into()),
+            None => Err("Sent, but the headset didn't confirm it.".into()),
         }
     }
     pub fn query(&mut self) {
         let Ok((Some(p), c)) = self.routed(|h| {
-            let p = h.ask(&[3, 0x21, 0, 0], 1200).filter(|&p| p <= 100);
+            let one = |data: Vec<u8>| (data.len() == 1).then(|| data[0]);
+            let p = h.ask(0x21).and_then(one).filter(|&p| p <= 100);
             let c = p
-                .and_then(|_| h.ask(&[3, 0x2a, 0, 0], 1000))
+                .and_then(|_| h.ask(0x2a).and_then(one))
                 .filter(|&x| x <= 1)
                 .map(|x| x == 1);
+            // Its settings too, once.
+            for i in 0..if p.is_some() { h.controls.len() } else { 0 } {
+                if h.controls[i].value.is_empty() {
+                    h.learn(h.controls[i].id);
+                }
+            }
             (p, c)
         }) else {
             return;

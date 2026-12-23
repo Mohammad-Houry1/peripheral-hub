@@ -68,6 +68,23 @@ const demo = {
     headset: {
       model: models.headset,
       present: true,
+      controls: [
+        {
+          id: "preset",
+          options: [0, 7, 8, 9, 255],
+          names: ["Flat", "Game", "Music", "Movie", "Custom"],
+          bands: [],
+          value: [7],
+        },
+        {
+          id: "eq",
+          options: [-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10],
+          bands: [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
+          value: [],
+        },
+        { id: "dnd", options: [0, 1], bands: [], value: [0] },
+        { id: "off", options: [0, 5, 15, 30, 45, 60], bands: [], value: [15] },
+      ],
       percent: 38,
       cable: false,
       status: "Passive battery report",
@@ -119,6 +136,7 @@ const demo = {
 };
 // Whether the preview pretends to control the fans.
 let demoFans = false;
+let demoRam = false;
 const demoCard = () => ({
   name: "NVIDIA GeForce RTX 3070",
   heat: 49,
@@ -185,15 +203,14 @@ export const api = {
             "Preview only, nothing sent: everything",
           ),
         ),
-  headsetStandby: (minutes) =>
-    desktop
-      ? invoke("set_headset_standby", { minutes, confirmed: true })
-      : Promise.resolve(
-          previewResult(
-            "Headset settings",
-            "Preview only — no hardware command sent.",
-          ),
-        ),
+  // `value` has one number, or one for each band of the equalizer; see audio.rs.
+  headsetSet: async (setting, value) => {
+    if (desktop)
+      return invoke("set_headset", { setting, value, confirmed: true });
+    const c = demo.snapshot.headset.controls.find((c) => c.id === setting);
+    c.value = value;
+    previewResult("Headset settings", "Preview only, nothing sent.");
+  },
   saveKeyboard: (profile, gameMode, blockAltTab) =>
     desktop
       ? invoke("save_keyboard", {
@@ -250,13 +267,31 @@ USB devices
     if (desktop) return invoke("start_fans");
     demoFans = true;
   },
+  // { name, driver, running, app } or null. `driver`: PawnIO is installed. `app`: what's in the way.
+  memory: () =>
+    desktop
+      ? invoke("memory")
+      : Promise.resolve(
+          demo.snapshot.board.present
+            ? {
+                name: "Kingston KF556C40-16",
+                driver: true,
+                running: demoRam,
+                app: null,
+              }
+            : null,
+        ),
+  startMemory: async () => {
+    if (desktop) return invoke("start_memory");
+    demoRam = true;
+  },
   test: () =>
     desktop
       ? invoke("test_notification")
       : Promise.resolve(
           addNotice("Peripheral Hub", "Preview notification test."),
         ),
-  // "sound", "download" or "supported".
+  // "sound", "download", "supported" or "pawnio".
   open: (page) =>
     desktop
       ? invoke("open_page", { page })

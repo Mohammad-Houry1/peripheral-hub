@@ -5,7 +5,7 @@ pub mod fans;
 use crate::hardware::{Card, CardChip, CARDS};
 pub use bus::pnp_ids;
 use bus::Bus;
-pub use chips::{Effect, Look};
+pub use chips::{ene, ene_lamps, text, Effect, Look, Write};
 use std::{
     thread::sleep,
     time::{Duration, Instant},
@@ -21,16 +21,16 @@ pub struct Light {
     took: Duration,
     steady: Steady,
 }
-/// For a card that keeps every change: which look to give it, and when.
+/// For a device that keeps every change: which look to give it, and when.
 #[derive(Default)]
-struct Steady {
+pub struct Steady {
     wanted: Option<(Look, Instant)>,
     played: Option<Look>,
     asked: Option<Instant>,
 }
 impl Steady {
     /// Whether to send this look now: once, after it has stayed the same for a moment.
-    fn due(&mut self, look: Look, now: Instant) -> bool {
+    pub fn due(&mut self, look: Look, now: Instant) -> bool {
         // Not asked for a while: the PC slept, and the card may have reset.
         if self
             .asked

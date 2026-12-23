@@ -4,9 +4,11 @@
 
 [← All supported hardware](README.md)
 
-[ASUS](#asus) (28) · [Corsair](#corsair) (28) · [Glorious](#glorious) (2) · [HyperX](#hyperx) (6) · [Logitech](#logitech) (32) · [Razer](#razer) (69) · [SteelSeries](#steelseries) (24)
+[ASUS](#asus) (28) · [Bloody](#bloody) (4) · [Cooler Master](#cooler-master) (5) · [Corsair](#corsair) (28) · [Gigabyte](#gigabyte) (1) · [Glorious](#glorious) (2) · [HyperX](#hyperx) (6) · [Logitech](#logitech) (32) · [Razer](#razer) (69) · [Redragon](#redragon) (12) · [Roccat](#roccat) (7) · [SteelSeries](#steelseries) (24)
 
 ✅ means someone has tried it on the real thing. The others use commands known from public research on that exact model, but nobody has confirmed them with this app yet. If you have one, please [say how it went](https://github.com/Mohammad-Houry1/peripheral-hub/issues).
+
+**Redragon** mice keep every change in their own memory. To spare it, the app only sends them a new look when you pick one, and they play it by themselves: a steady color, breathing or color cycle. They keep the last look when you turn the app's lights off. The app sets the lights of the mouse's first profile.
 
 With their own page of settings: **Glorious Model D Wireless** (lights, battery, DPI, polling rate and more), **Glorious Model O Wireless** (lights, battery, DPI, polling rate and more).
 
@@ -43,6 +45,25 @@ With their own page of settings: **Glorious Model D Wireless** (lights, battery,
 | TUF Gaming M3 Gen II | Yes | – |
 | TUF Gaming M5 | Yes | – |
 
+## Bloody
+
+| Model | Lights | Battery |
+| --- | --- | --- |
+| W60 Pro | Yes | – |
+| W70 Max | Yes | – |
+| W90 Max | Yes | – |
+| W90 Pro | Yes | – |
+
+## Cooler Master
+
+| Model | Lights | Battery |
+| --- | --- | --- |
+| MM530 | Yes | – |
+| MM711 | Yes | – |
+| MM712 | Yes | – |
+| MM720 | Yes | – |
+| MM730 | Yes | – |
+
 ## Corsair
 
 | Model | Lights | Battery |
@@ -75,6 +96,12 @@ With their own page of settings: **Glorious Model D Wireless** (lights, battery,
 | SCIMITAR PRO RGB | Yes | – |
 | SCIMITAR RGB | Yes | – |
 | SCIMITAR RGB ELITE | Yes | – |
+
+## Gigabyte
+
+| Model | Lights | Battery |
+| --- | --- | --- |
+| AORUS M2 | Yes | – |
 
 ## Glorious
 
@@ -206,6 +233,35 @@ Logitech devices tell the app what they are and what they can do, so models that
 | Viper V3 Pro | – | Yes |
 | Viper V3 Pro SE | – | Yes |
 | Viper V4 Pro | – | Yes |
+
+## Redragon
+
+| Model | Lights | Battery |
+| --- | --- | --- |
+| M602 Griffin | Yes | – |
+| M711 Cobra | Yes | – |
+| M711-FPS-1 Cobra FPS | Yes | – |
+| M715 Dagger | Yes | – |
+| M716 Inquisitor | Yes | – |
+| M801 Sniper | Yes | – |
+| M808 Storm | Yes | – |
+| M810 Taipan | Yes | – |
+| M901-K-2 Perdition | Yes | – |
+| M908 Impact | Yes | – |
+| M921 Azzinoth | Yes | – |
+| M987 Reaping | Yes | – |
+
+## Roccat
+
+| Model | Lights | Battery |
+| --- | --- | --- |
+| Burst Core | Yes | – |
+| Burst Pro | Yes | – |
+| Burst Pro Air | Yes | – |
+| Kone AIMO | Yes | – |
+| Kone Pro | Yes | – |
+| Kone Pro Air | Yes | – |
+| Kone XP | Yes | – |
 
 ## SteelSeries
 

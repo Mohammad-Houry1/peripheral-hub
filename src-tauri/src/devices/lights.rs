@@ -1,5 +1,9 @@
-//! Lights of keyboards, mice and headsets the app has no page of settings for.
+//! Lights of keyboards, mice, headsets, fans and other devices the app has no page of settings for.
 use super::*;
+use crate::{
+    gear::{via_own, via_questions, Gear},
+    gpu::Steady,
+};
 
 /// One of those devices, for the dashboard.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -13,19 +17,36 @@ enum How {
     /// Mode: see Lamp::paint.
     Listed(HidDevice, Lamp, u8),
     Logitech(Logitech, Glow),
+    /// It only plays its own effects.
+    Refused,
 }
 struct Lit {
+    brand: String,
     name: String,
     /// Tells two of the same model apart.
     unit: String,
     how: How,
+    /// Gives a listed one its own lighting back.
+    stop: Vec<Packet>,
     leds: Vec<f64>,
     shown: Vec<[u8; 3]>,
     at: Instant,
+    steady: Steady,
 }
-fn send(dev: &HidDevice, packets: &[Packet]) -> bool {
+pub fn send(dev: &HidDevice, packets: &[Packet]) -> bool {
     let sent = packets.iter().all(|p| match p {
-        Packet::Write(p) => dev.write(p).is_ok(),
+        Packet::Write(p) | Packet::Tell(p) => dev.write(p).is_ok(),
+        Packet::Poll(p, answer) => {
+            let done = dev.write(p).is_ok();
+            // It needs a moment, and waits for its answer to be fetched.
+            thread::sleep(Duration::from_millis(100));
+            input_report(dev, *answer);
+            done
+        }
+        Packet::Wake(report) => {
+            input_report(dev, *report);
+            true
+        }
         Packet::Feature(p) => dev.send_feature_report(p).is_ok(),
         Packet::Pause(ms) => {
             thread::sleep(Duration::from_millis(*ms));
@@ -107,23 +128,59 @@ impl Lit {
             }
             _ => {}
         }
-        send(&dev, &lamp.start()).then(|| Self {
+        let mut stop = lamp.stop();
+        let mut refused = false;
+        if lamp == Lamp::Royuan {
+            let (live, back) = royuan::take(&dev, &unit)?;
+            refused = !live;
+            stop = vec![back];
+        }
+        if let Lamp::Gear(gear) = lamp {
+            if gear == Gear::Via {
+                let answers = via_questions().map(|q| ask(&q));
+                if answers.iter().any(Vec::is_empty) {
+                    return None;
+                }
+                let own = via_own(&answers);
+                refused = own.is_none();
+                stop = own.unwrap_or_default();
+            }
+            if let Some(firmware) = gear.firmware() {
+                let product = dev.get_product_string().ok().flatten()?;
+                refused = !product.trim().ends_with(firmware);
+            }
+        }
+        (refused || send(&dev, &lamp.start())).then(|| Self {
+            brand: d.brand.clone(),
             name: format!("{} {}", d.brand, d.name),
             unit,
             leds: lamp.leds(),
-            how: How::Listed(dev, lamp, mode),
+            how: if refused {
+                How::Refused
+            } else {
+                How::Listed(dev, lamp, mode)
+            },
+            stop,
             shown: vec![],
             at: Instant::now(),
+            steady: Steady::default(),
         })
     }
     /// Shows the colors for t seconds in, if they changed or the device would forget them.
     /// False if it's gone.
     fn show(&mut self, c: &Config, t: f64) -> bool {
         let look = c.device_looks.get(&self.name).cloned().unwrap_or_default();
+        if let How::Listed(dev, Lamp::Gear(gear), _) = &self.how {
+            let play = zone_play(c, &look);
+            if let Some(packets) = gear.play(&play) {
+                return !self.steady.due(play, Instant::now()) || send(dev, &packets);
+            }
+        }
         let colors = led_colors(c, &look, t, &self.leds);
         let keep = match &self.how {
             How::Listed(_, lamp, _) => lamp.keep(),
             How::Logitech(..) => 20_000,
+            How::Refused => return true,
         };
         let old = self.at.elapsed() >= Duration::from_millis(keep);
         if self.shown == colors && !old {
@@ -135,6 +192,7 @@ impl Lit {
                 let before = if old { &[][..] } else { &self.shown };
                 d.paint(glow, before, &colors)
             }
+            How::Refused => true,
         };
         self.shown = colors;
         self.at = Instant::now();
@@ -142,31 +200,38 @@ impl Lit {
     }
     fn release(&self) {
         match &self.how {
-            How::Listed(dev, lamp, _) => {
-                send(dev, &lamp.stop());
+            How::Listed(dev, ..) => {
+                send(dev, &self.stop);
             }
             How::Logitech(d, _) => d.release(),
+            How::Refused => {}
         }
     }
 }
-/// The listed devices with lights that are plugged in. Several entries can stand for one model.
-fn found(api: &HidApi) -> Vec<&'static Device> {
+fn is_slow(d: &Device) -> bool {
+    matches!(d.light, Some(Lamp::Gear(gear)) if gear.slow())
+}
+/// The listed devices with lights that are plugged in, either the slow or the other ones. Several
+/// entries can stand for one model.
+fn found(api: &HidApi, slow: bool) -> Vec<&'static Device> {
     let mut list: Vec<&Device> = vec![];
-    for d in KEYBOARDS.iter().chain(MICE.iter()).chain(HEADSETS.iter()) {
-        let here = |d: &Device| api.device_list().any(|x| d.usb.iter().any(|id| id.is(x)));
+    let boards = royuan::boards(api);
+    for d in hardware::devices().filter(|d| is_slow(d) == slow) {
         let twice = |x: &&Device| (&x.brand, &x.name) == (&d.brand, &d.name);
-        if !d.full && d.light.is_some() && here(d) && !list.iter().any(twice) {
+        if !d.full && d.light.is_some() && d.here(api, &boards) && !list.iter().any(twice) {
             list.push(d);
         }
     }
     list
 }
-/// Drives these lights until `rx` closes. On its own thread: some devices take their time.
+/// Drives these lights until `rx` closes. On its own thread: some devices take their time. The ones
+/// that always do, like fan hubs, have a second one.
 pub fn device_lights(
+    slow: bool,
     mut c: Config,
     rx: Receiver<Command>,
     started: Instant,
-    status: &Mutex<Vec<DeviceLight>>,
+    status: &Mutex<[Vec<DeviceLight>; 2]>,
 ) {
     let mut api: Option<HidApi> = None;
     let mut open: Vec<Lit> = vec![];
@@ -181,14 +246,10 @@ pub fn device_lights(
             processes = process_names();
             next_proc = now + Duration::from_secs(5);
         }
-        let rival = processes
-            .iter()
-            .any(|p| p.contains("openrgb") || p == "signalrgb.exe")
-            .then_some("OpenRGB or SignalRGB");
+        let rival = rgb_app(&processes);
         let busy = |brand: &str| rival.or_else(|| maker_app(brand, &processes));
         open.retain(|l| {
-            let brand = l.name.split(' ').next().unwrap_or_default();
-            let keep = c.devices_rgb && busy(brand).is_none();
+            let keep = c.devices_rgb && busy(&l.brand).is_none();
             // Another program has them now, so only a switch-off gives them back.
             if !c.devices_rgb {
                 l.release();
@@ -197,7 +258,12 @@ pub fn device_lights(
         });
         if now >= next_scan {
             if let Some(a) = refreshed(&mut api) {
-                here = found(a);
+                here = found(a, slow);
+                let plugged = |l: &Lit| {
+                    here.iter()
+                        .any(|d| l.name == format!("{} {}", d.brand, d.name))
+                };
+                open.retain(|l| !matches!(l.how, How::Refused) || plugged(l));
                 if c.devices_rgb {
                     for d in &here {
                         let Some(lamp) = d.light.filter(|_| busy(&d.brand).is_none()) else {
@@ -206,14 +272,18 @@ pub fn device_lights(
                         let name = format!("{} {}", d.brand, d.name);
                         let same = open.iter().filter(|l| l.name == name);
                         let have: Vec<_> = same.map(|l| l.unit.clone()).collect();
-                        let new = open_units(a, &d.usb, lamp.place(), &have);
+                        let new = if lamp == Lamp::Royuan {
+                            royuan::open(a, d, &have)
+                        } else {
+                            open_units(a, &d.usb, lamp.place(), &have)
+                        };
                         open.extend(new.into_iter().filter_map(|dev| Lit::start(d, lamp, dev)));
                     }
                 }
                 // Asking takes a while when one sleeps, so not at every scan.
-                let count = logitech_count(a);
+                let count = if slow { 0 } else { logitech_count(a) };
                 let due = count != logitechs || now >= next_logitech;
-                if c.devices_rgb && due && busy("Logitech").is_none() {
+                if !slow && c.devices_rgb && due && busy("Logitech").is_none() {
                     logitechs = count;
                     next_logitech = now + Duration::from_secs(60);
                     for d in logitech(a, false) {
@@ -223,12 +293,15 @@ pub fn device_lights(
                         }
                         if let Some(glow) = d.lights() {
                             open.push(Lit {
+                                brand: "Logitech".into(),
                                 name,
                                 unit: d.unit.clone(),
                                 leds: glow.leds(),
                                 how: How::Logitech(d, glow),
+                                stop: vec![],
                                 shown: vec![],
                                 at: Instant::now(),
+                                steady: Steady::default(),
                             });
                         }
                     }
@@ -253,20 +326,25 @@ pub fn device_lights(
             })
             .collect();
         for l in &open {
-            let brand = l.name.split(' ').next().unwrap_or_default();
             list.retain(|d| d.name != l.name);
             list.push(DeviceLight {
                 name: l.name.clone(),
                 leds: l.leds.len(),
-                status: light_status(true, true, None, control_center(brand, &processes)),
+                status: match l.how {
+                    How::Refused => "This one can't show the app's colors".into(),
+                    How::Listed(_, Lamp::Gear(Gear::Evision | Gear::RedragonMouse), _) => {
+                        "On. It keeps each look in its own memory, so changes take 2 seconds".into()
+                    }
+                    _ => light_status(true, true, None, control_center(&l.brand, &processes)),
+                },
             });
         }
         list.sort_by(|a, b| a.name.cmp(&b.name));
-        *status.lock().unwrap_or_else(|e| e.into_inner()) = list;
+        status.lock().unwrap_or_else(|e| e.into_inner())[slow as usize] = list;
 
         let moves = |l: &Lit| {
             let look = c.device_looks.get(&l.name).cloned().unwrap_or_default();
-            leds_move(&c, &look)
+            leds_move(&c, &look) && !matches!(l.how, How::Refused)
         };
         let wait = if open.iter().any(moves) {
             Duration::from_millis(50)

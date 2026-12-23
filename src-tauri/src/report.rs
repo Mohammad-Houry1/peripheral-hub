@@ -1,9 +1,10 @@
 //! What's in this PC and what the app makes of it, as text to send when something isn't recognized.
 //! No serial numbers, paths or user names, and no Bluetooth devices: those can have a person's name.
 use crate::{
-    devices::{hid::*, Snapshot},
+    devices::{hid::*, royuan, Snapshot},
     gpu,
-    hardware::{self, Id, BOARDS, HEADSETS, KEYBOARDS, MICE},
+    hardware::{self, Id, BOARDS},
+    ram,
 };
 use hidapi::{BusType, HidApi};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW};
@@ -22,9 +23,12 @@ struct Part {
 const UNKNOWN: &str = "not in the list";
 fn known(id: (u16, u16)) -> String {
     let id = Id(id.0, id.1);
-    let mut lists = MICE.iter().chain(KEYBOARDS.iter()).chain(HEADSETS.iter());
-    if let Some(d) = lists.find(|d| d.usb.contains(&id)) {
-        format!("{} {}", d.brand, d.name)
+    if let Some(d) = hardware::devices().find(|d| d.usb.contains(&id)) {
+        if d.boards.is_empty() {
+            format!("{} {}", d.brand, d.name)
+        } else {
+            "one of many keyboards, see its board number".into()
+        }
     } else if BOARDS.iter().any(|b| b.usb == Some(id)) {
         "motherboard lights".into()
     } else if id.0 == 0x046D {
@@ -126,6 +130,9 @@ pub fn text(now: &Snapshot) -> String {
         }),
     };
     let parts: Vec<_> = HidApi::new().map_or(vec![], |api| {
+        for (_, number) in royuan::boards(&api) {
+            status += &format!("Keyboard board number: {number}\n");
+        }
         let usb = |d: &&hidapi::DeviceInfo| matches!(d.bus_type(), BusType::Usb);
         api.device_list().filter(usb).map(part).collect()
     });
@@ -133,6 +140,8 @@ pub fn text(now: &Snapshot) -> String {
         "Peripheral Hub {}, Windows build {build}\n
 Motherboard: {} {}: {board}\n
 Graphics cards
+{}
+Memory
 {}
 Status
 {status}
@@ -143,6 +152,7 @@ USB devices
         bios("BaseBoardManufacturer"),
         bios("BaseBoardProduct"),
         cards(),
+        ram::report(),
         if apps.is_empty() {
             "none".into()
         } else {

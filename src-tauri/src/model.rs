@@ -1,4 +1,4 @@
-use crate::protocol::MouseAction;
+use crate::{audio::Control, protocol::MouseAction};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -188,6 +188,8 @@ pub struct Config {
     /// Control the lights of every other device, and the looks of those that don't follow along.
     pub devices_rgb: bool,
     pub device_looks: BTreeMap<String, Zone>,
+    /// Control the lights on the memory. Its look is the device look called RAM.
+    pub ram_rgb: bool,
     pub shortcuts: BTreeMap<String, Shortcut>,
     pub fans: Fans,
     /// Ask GitHub for a newer version when the dashboard opens.
@@ -220,6 +222,7 @@ impl Default for Config {
             mouse: Vec::new(),
             devices_rgb: false,
             device_looks: BTreeMap::new(),
+            ram_rgb: false,
             shortcuts: BTreeMap::new(),
             fans: Fans::default(),
             check_updates: true,
@@ -304,6 +307,7 @@ impl Config {
             || self.board_rgb
             || self.gpu_rgb
             || self.devices_rgb
+            || self.ram_rgb
             || !self.mouse.is_empty()
     }
     /// The live values as a profile with this name.
@@ -344,6 +348,7 @@ impl Config {
             || self.board_rgb && !old.board_rgb
             || self.gpu_rgb && !old.gpu_rgb
             || self.devices_rgb && !old.devices_rgb
+            || self.ram_rgb && !old.ram_rgb
             || self.fans.on && !old.fans.on
             || mouse(self) && !mouse(old)
             || synced(self) && !synced(old)
@@ -420,6 +425,8 @@ pub struct Reading {
     pub updated: u64,
     /// The maker's software that keeps the app from reading this device, if it is running.
     pub paused: Option<&'static str>,
+    /// What can be set on a headset that has no page of its own.
+    pub controls: Vec<Control>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Sample {

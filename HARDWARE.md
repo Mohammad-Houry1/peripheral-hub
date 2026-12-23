@@ -9,12 +9,12 @@ These three have a page of settings and were tried on real hardware. Everything 
 | Device | Exact target | Integration |
 | --- | --- | --- |
 | Glorious Model D Wireless | 258A:2012 cable and 258A:2023 receiver, MI_02, vendor usage, 65-byte feature report | Battery, charge flag, RGB effects with cable and wireless brightness, 1-6 DPI stages with a color each, active stage, 125/250/500/1000 Hz, debounce 0-32 ms, sleep timeout |
-| Razer Barracuda X 2022 | 1532:0552, MI_03, FF00 usage 0/1, 64-byte input/output | Passive telemetry, optional experimental rate-limited active query, auto power-off; cable state is not proof of charging complete |
+| Razer Barracuda X 2022 | 1532:0552, MI_03, FF00 usage 0/1, 64-byte input/output | Passive telemetry, optional experimental rate-limited active query, built-in sounds, equalizer, do not disturb, auto power-off; cable state is not proof of charging complete |
 | HyperX Alloy Origins Core HP | 03F0:098F, MI_02, FF13, 65-byte output report | Presence, live per-key RGB with app-rendered effects, save to onboard profiles 1-3 with game mode; no battery because wired |
 
 The app never invents battery numbers, and a successful transfer isn't proof that a device changed its setting. If a live keyboard write fails, for example after a replug, the app reconnects at the next scan.
 
-Not implemented: mouse button remapping, keyboard key remapping, macros, headset volume, EQ and mic controls, and any other kind of hardware (fans, monitors, controllers). Firmware updates and receiver pairing are out of scope. Keep the manufacturer apps installed for these.
+Not implemented: mouse button remapping, keyboard key remapping, macros, game and chat balance on headsets, and any other kind of hardware (fans, monitors, controllers). Firmware updates and receiver pairing are out of scope. Keep the manufacturer apps installed for these.
 
 ## Adding a device
 
@@ -22,7 +22,7 @@ Every supported model is in a list in `support/`, which is built into the app. T
 
 | List | One line is enough if | What to fill in |
 | --- | --- | --- |
-| `mice.json`, `keyboards.json`, `headsets.json` | Its lights or battery work like those of a listed model | `usb`: its IDs, with cable and with receiver. `light` and `battery`: copied from the model it works like. `"full": true` only for a mouse, headset or keyboard that does everything the three original devices do |
+| `mice.json`, `keyboards.json`, `headsets.json`, `accessories.json`, `cooling.json` | Its lights or battery work like those of a listed model | `usb`: its IDs, with cable and with receiver. `light` and `battery`: copied from the model it works like. For a headset also `audio`, how it takes its settings, and `can`, only those it really has. `"full": true` only for a mouse, headset or keyboard that does everything the three original devices do. A keyboard with `"light": "royuan"` also needs its `boards` numbers, which the hardware report shows |
 | `motherboards.json` | It has a Gigabyte RGB Fusion 2 or MSI Mystic Light USB chip | `name` exactly as Windows reports it, `socket`, `chip`, and each light's name with its number in the chip |
 | `graphics-cards.json` | It's a card with the same kind of light chip as a listed one | `pci` and `subsystem` IDs, `chip`, and the chip's I2C `address` in hex |
 
@@ -46,6 +46,7 @@ A device that speaks another protocol needs code:
 | Feature | Where |
 | --- | --- |
 | Lights and battery of a keyboard, mouse or headset | A new `Lamp` or `Battery` in `peripherals.rs`: only the packets, with a test. Finding the device, effects, pausing for the maker's app and the pages come with it |
+| Settings of a headset | A new `Audio` in `audio.rs`: the packets, and what its answers mean. Its page shows what the list names under `can` |
 | Logitech | `devices/logitech.rs` |
 | Motherboard lights | Packets in `boards.rs`, sending in `devices/board.rs` |
 | Graphics card light | `gpu/chips.rs`: what to send, how the chip says it's there and, if it keeps every change, an entry in `saves` |
@@ -186,12 +187,51 @@ Added on 2026-12-23 from public research, and checked against that research by t
 
 - Protocol facts come from [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), [openrazer](https://github.com/openrazer/openrazer), [HeadsetControl](https://github.com/Sapd/HeadsetControl), [libratbag](https://github.com/libratbag/libratbag) and [Solaar](https://github.com/pwr-Solaar/Solaar). The code here is the app's own.
 - The app only opens a device whose USB ID is listed (or Logitech's HID++ interface), and only sends colors after its lights are turned on under Lighting.
-- No save, profile or firmware command is ever sent, so nothing is saved on the device, except on the graphics cards below.
-- A brand's keyboards, mice and headsets are left alone while its own app runs: Synapse, G HUB, iCUE, SteelSeries GG or NGENUITY. OpenRGB and SignalRGB pause all of them. A graphics card is left alone while its maker's app runs, like Zotac FireStorm or EVGA Precision X1. The program names of Palit's, Gainward's, Colorful's, GALAX's and Sapphire's apps are unconfirmed. Only the batteries of Logitech devices are still read then.
+- No save or firmware command is ever sent, so nothing is saved on the device, except on the graphics cards, keyboards, mice and RAM named below.
+- A brand's devices are left alone while its own app runs, like Synapse, G HUB, iCUE, SteelSeries GG or NGENUITY. OpenRGB and SignalRGB pause all of them. A graphics card is left alone while its maker's app runs, like Zotac FireStorm or EVGA Precision X1. The program names of Palit's, Gainward's, Colorful's, GALAX's and Sapphire's apps are unconfirmed. Only the batteries of Logitech devices are still read then.
 - Armoury Crate runs all the time on many PCs, so ASUS keyboards and mice aren't left alone for it. The app only says not to use its RGB page.
 - Corsair keyboards and mice from before 2020 have to be put under the app's control to show its colors. Some keyboards then stop typing until each key is mapped again, so the app sends the whole map first (`Mapping` in `peripherals.rs`). A mouse's DPI and side buttons may not work until the app lets go; that's unconfirmed.
 - Left out on purpose: SteelSeries Arctis Nova 3 (showing a color also saves it), Razer Kraken Kitty Black Edition (shares its USB ID with a dock), the ASUS mouse with ID 0B05:189E (two models share it), ASUS Claymore (its number pad moves), Corsair K95 RGB PLATINUM SE (might stop typing) and Corsair keyboards with only red lights.
+- Attack Shark, Akko, Epomaker and other keyboards on ROYUAN boards (`devices/royuan.rs`): facts from [sharkfin](https://github.com/dniminenn/sharkfin) and [attack-shark-api](https://github.com/diogor0d/attack-shark-api), whose author tried live color on a real X68HE. Dozens of models share a USB ID, so the app asks each for its board number and only lights listed ones. It switches the keyboard to live color (mode 21), checks that it did, and sends one color for all keys. The keyboard may save that mode, so it's sent once when lighting starts, and its own effect comes back when lighting ends. That effect is kept in `keyboard-lights.json`, in case Windows shuts down first.
+- Left out of those: boards of the older generation ("yc500"), where nobody has confirmed live color, models whose effect list has no place for it, and the 2.4 GHz receivers. Colors for each key (command 0x0C) are never sent, because they're written to flash.
 - Graphics cards are found by their exact PCI and subsystem IDs, and their chip has to answer before anything is sent (PNY's can't be asked). NVIDIA cards are reached through `nvapi64.dll` and AMD cards through `atiadlxx.dll`, which come with their drivers.
 - Zotac, Manli, PowerColor and Sapphire cards keep every change in their own memory, or aren't known not to, and that memory wears out. So the app sends them a look only when it changed and stayed the same for 1.5 seconds, plus once when it starts or the PC wakes up. The card plays the effect by itself.
-- Not supported: memory (RAM) lights and boards whose lights are only on the SMBus. Those need a driver with full access to the PC. Intel cards aren't either.
+- Mousepads, budget brands, coolers and light hubs (`gear.rs`): fan hubs get colors for the most LEDs they can have, because they don't say what is plugged in. They have their own thread, as one picture takes them longer.
+- Left out of those on purpose: devices that save every change, and those where a needed command's meaning isn't known or that need the device's answers: Corsair Hydro coolers, Patriot Viper V550, Cooler Master's ARGB controllers, Lian Li hubs that need another USB driver (0CF2:7750 and the first AL firmware), Keychron keyboards from before VIA (they use an Apple USB ID), Roccat Vulcan.
+- Corsair Commander Core and iCUE LINK are left out for safety: their lights only follow an app in a mode in which it also runs the fans and the pump. What those do when the app doesn't isn't known, and a CPU could overheat.
+- Redragon and other EVision keyboards, and Redragon mice, keep every change. Like the graphics cards that do, they get a look once it stayed the same for 1.5 seconds (`play` in `gear.rs`, `Steady` in `gpu/mod.rs`), plus once when the app starts, and play it by themselves. Many models share their USB IDs.
+- Keychron keyboards speak VIA's protocol. The app asks for its version and the current look first, leaves a keyboard alone that has no RGB lights, never sends VIA's save command (0x09), and gives the old look back when it stops. The USB IDs come from [Keychron's own firmware](https://github.com/Keychron/qmk_firmware) and [VIA's list](https://github.com/the-via/keyboards).
+- Lian Li's first SL and AL hubs only take these commands with firmware 1.8 and 1.7, which their USB name ends with. The app checks it.
+- Facts about NZXT's older coolers and Smart Device come from [liquidctl](https://github.com/liquidctl/liquidctl), which says they forget their look without power.
+- Not supported: boards whose lights are only on the SMBus, and Intel cards.
 - The app no longer connects to OpenRGB.
+
+## Headset settings
+
+Added on 2026-12-23 (`audio.rs`, `headset_frames.rs`, `devices/sound.rs`, Logitech in `devices/logitech.rs` and `devices/centurion.rs`). The owner confirmed on 2026-12-23 that 0.9.0 works with their Barracuda X, without saying which settings they tried. **No other headset has been tried.** Tests check every packet against the research.
+
+- Facts come from [HeadsetControl](https://github.com/Sapd/HeadsetControl), [Linux-Arctis-Manager](https://github.com/elegos/Linux-Arctis-Manager) and [Solaar](https://github.com/pwr-Solaar/Solaar). Where the two about SteelSeries disagree on what a command looks like, the app doesn't send it: the equalizer of the Nova 3P, Nova 5 and new-firmware Nova 7.
+- A setting is sent once, when it's changed, and then saved on the headset. Nothing is repeated in the background. The app refuses while the maker's app runs.
+- Values are read back on the Nova 3P, 5, 7 (new firmware), Pro Wireless, Elite, Pro Omni and GameBuds, as far as they tell them, and on Logitech. Others show what was last set here (`headset.json`).
+- Noise cancelling (`BD` mode, `B8` strength, `B9` transparency) is only known for the Nova Elite, Nova Pro Omni and GameBuds. The Nova Pro Wireless reports its mode, but no command that changes it is known.
+- HeadsetControl follows the Nova 5's save with `35 01`. That is left out: the other source says it changes the wireless mode.
+- Arctis 9 and Arctis Pro Wireless number their reports 0, which Windows wants in front of each. The Pro Wireless battery question lacked it before and probably never worked.
+- More headsets, added later that day: Barracuda X settings, BlackShark V2 Pro and V3 (Pro), more HyperX, Corsair and Logitech, the Astro A50, Sony INZONE and Audeze Maxwell. How they wrap their commands is in `headset_frames.rs`, and Logitech's newer ones are in `devices/centurion.rs`. Facts also come from [openrazer-win](https://github.com/Ar4ikov/openrazer-win), openrazer's pull requests [2794](https://github.com/openrazer/openrazer/pull/2794) and [2862](https://github.com/openrazer/openrazer/pull/2862), and the projects listed at the end of this section.
+- Barracuda X registers, all in family 8: sound `13` (0 flat, 7 game, 8 music, 9 movie, FF own), own equalizer `15` (10 bands, 5 is flat), do not disturb `27`, auto power-off `2c`; bit 80 sets. The source set the sounds and do not disturb on this model, but only read the equalizer. Own voice and the Bluetooth gaming mode are left out: nobody is known to have tried them on this model.
+- Settings that share a command with others are read first and sent back with one change: the Cloud Alpha 2's block, noise cancelling on the BlackShark V3 Pro and INZONE H9 II, and own voice on the Cloud Alpha S and Maxwell. Nothing is sent if that answer looks wrong.
+- The BlackShark V3 is never asked anything, because that can drop its link. So it has no battery level.
+- Left out: the Kraken V3 Pro (its settings go over a serial port, from one source), the BlackShark V3's equalizers, the G PRO X 2's equalizer, own voice on the INZONE H9 II (sources disagree on its range), and the Cloud Flight 2, Stinger 3, Stinger Core and MIX 2 (unfinished even in their sources).
+- Those projects: [nogenuity](https://github.com/esdedev/nogenuity), [HyperHeadset](https://github.com/LennardKittner/HyperHeadset), [HyperXCompanion](https://github.com/RobbyDock/HyperXCompanion), [hx-cloud3-wireless-linux-driver](https://github.com/YaroslavTarasov2019/hx-cloud3-wireless-linux-driver) (HyperX), [razer-barracuda](https://github.com/leag/razer-barracuda), [blackshark-v2-pro-linux](https://github.com/Dalto169/blackshark-v2-pro-linux), [blackshark-control](https://github.com/AbdullahSAhmad/blackshark-control), [OmaKraken](https://github.com/Dankestrick/OmaKraken), [scythe](https://github.com/havioo/scythe), [occam](https://github.com/dappermint/occam) (Razer), [HS80_Control](https://github.com/ST1CKEL/HS80_Control) (Corsair) and [openinzone](https://github.com/penguinwokrs/openinzone) (Sony). Only facts were taken from them, no code.
+
+## RAM lights
+
+Added on 2026-12-23 in `ram.rs`, off by default. **Never tried on real memory.** The tests run it against simulated sticks. On 2026-12-23 the driver was tried on the owner's PC (PawnIO 2.2.0, Intel chipset): the bus works, and the one Kingston stick (KF556C40-16) answers with its timings but has no light chip.
+
+- The sticks hang on the motherboard's SMBus. The app reaches it through [PawnIO](https://pawnio.eu/), which the user installs. It loads PawnIO's own signed modules for Intel (`SmbusI801.bin`) and AMD (`SmbusPIIX4.bin`), built in from release 0.2.12 of [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules), LGPL-2.1 or later. The license is in `src-tauri/pawnio/COPYING` and comes with the installer.
+- PawnIO needs administrator rights, so this runs in a helper like the one for the fans (`--ram <app's process ID> <settings.json>`), which ends with the app.
+- Which kits are in the PC comes from Windows (SMBIOS), without touching the bus. Only the kinds of chips those brands use are looked for, and each has to identify itself. HyperX's (0x27) can't: it only has to answer, and only when Windows lists a DDR4 HyperX kit.
+- The chips at 0x50 to 0x57 hold the memory's timings. Slots are only read there, never written; a test checks that.
+- Every transfer waits for the lock that monitoring and lighting programs share (`Access_SMBUS.HTP.Method`), and the app leaves the bus free at least two thirds of the time.
+- Register facts come from OpenRGB. The command that saves on ENE's chip (0xAA to 0x80A0) is never sent.
+- Corsair sticks with older firmware only take looks they save (0x82), after the app checked that they arrived right. HyperX kits and the first Vengeance RGB may save too. All three get a look only once it stayed the same for 1.5 seconds.
+- The lights pause while OpenRGB, SignalRGB or the RAM maker's app runs. The program names of Kingston's, G.Skill's and XPG's apps are unconfirmed.

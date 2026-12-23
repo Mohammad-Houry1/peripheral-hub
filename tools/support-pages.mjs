@@ -31,8 +31,8 @@ const models = (list) =>
     connection: [
       ...new Set(same.flatMap((d) => (d.connection ? [d.connection] : []))),
     ].join(", "),
-    light: same.some((d) => d.light),
-    battery: same.some((d) => d.battery),
+    light: same.find((d) => d.light)?.light,
+    battery: same.find((d) => d.battery)?.battery,
     tested: same.some((d) => d.tested),
   }));
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -162,16 +162,69 @@ ${sorted(group(cards, (c) => c.brand))
 // What the ones with their own page can do.
 const full = {
   mice: "lights, battery, DPI, polling rate and more",
-  headsets: "battery, auto power-off",
+  headsets: "battery, volume, sounds and equalizer",
   keyboards: "lights per key, saving to the keyboard",
 };
 const logitech = `Logitech devices tell the app what they are and what they can do, so models that are not listed here can work too. The listed ones are known to answer.`;
-for (const file of ["mice", "keyboards", "headsets"]) {
+// Keyboards on one maker's boards, which take a single live color; see src-tauri/src/devices/royuan.rs.
+const royuan = (list) => {
+  const same = list.filter((d) => d.light === "royuan");
+  const brands = sorted(group(same, (d) => d.brand)).map(([brand]) => brand);
+  return `**${new Intl.ListFormat("en").format(brands)}** keyboards on this page show one color at a time for the whole keyboard, and only over the USB cable. A color for each key would be written to their memory every time. Some of these names were also used for older versions that don't work: the app asks the keyboard which one it is, and only lights those it knows.`;
+};
+const titles = {
+  accessories: "mousepads and accessories",
+  cooling: "fans, coolers and light hubs",
+};
+const keepsLook =
+  "keep every change in their own memory. To spare it, the app only sends them a new look when you pick one, and they play it by themselves: a steady color, breathing or color cycle. They keep the last look when you turn the app's lights off.";
+// The names of a headset's settings in the app; see src/pages/Device/components/HeadsetSettings.jsx.
+const can = {
+  noise: "noise cancelling and transparency",
+  noise_level: "noise cancelling strength",
+  transparency: "transparency level",
+  preset: "built-in sounds",
+  dnd: "do not disturb",
+  sidetone: "own voice",
+  mic: "microphone volume",
+  mic_noise: "microphone noise reduction",
+  mute_light: "mute light",
+  eq: "equalizer",
+  limiter: "volume limiter",
+  voice: "voice prompts",
+  bluetooth: "Bluetooth at start",
+  calls: "sound during calls",
+  off: "auto power-off",
+};
+const audio = (d) => {
+  if (d.battery === "logitech" || d.light === "logitech")
+    return "The headset says which";
+  return (d.can ?? []).map((c) => can[c]).join(", ") || "–";
+};
+const notes = {
+  headsets: `The app shows only the settings in the last column, on the headset's own page. "Own voice" plays your microphone in the headset (sidetone). Logitech headsets say themselves whether they have own voice, an equalizer and auto power-off.
+
+Noise cancelling can only be changed on models with a known command for it. The Arctis Nova Pro Wireless has noise cancelling too, but only its own button is known to change it. For the Arctis Nova 3P, Nova 5 and new-firmware Nova 7, public sources disagree on how to set the equalizer, so the app leaves it alone.
+
+Not every setting of these headsets is publicly known, so the maker's app may still offer more. The **Razer BlackShark V3** shows no battery level, because asking for it can cut its wireless connection.`,
+  cooling:
+    "The app sets the lights of what is plugged into these hubs, not how fast the fans turn. Fans plugged into the motherboard's RGB headers are lit by the [motherboard](motherboards.md) instead.\n\nCorsair's Commander Core and iCUE LINK hubs aren't supported: an app that takes over their lights also takes over the fans and the pump. Lian Li's first two hubs work with one firmware each, and the app checks which one a hub has.",
+  keyboards: `**Keychron** keyboards show one color at a time for the whole keyboard, over the USB cable. Each says whether it can, so versions with only white lights are left alone.\n\n**Redragon, Tecware, Warrior, Womier and EVision** keyboards ${keepsLook} Many other brands sell keyboards with the same USB ID, so yours may show up under one of these names and work too.`,
+  mice: `**Redragon** mice ${keepsLook} The app sets the lights of the mouse's first profile.`,
+};
+for (const file of [
+  "mice",
+  "keyboards",
+  "headsets",
+  "accessories",
+  "cooling",
+]) {
+  const plain = file in titles;
   const list = read(file).filter(
     (d) => file !== "keyboards" || d.light || d.full,
   );
   const brands = sorted(group(list, (d) => d.brand));
-  pages[file] = `# Supported ${file}
+  pages[file] = `# Supported ${titles[file] ?? file}
 
 ${back}
 
@@ -179,18 +232,30 @@ ${brands.map(([brand, l]) => `[${brand}](#${anchor(brand)}) (${models(l).length}
 
 ${untested}
 
-${file === "keyboards" ? "Batteries of wireless keyboards aren't read yet.\n\n" : ""}${brands
+${file === "keyboards" ? `Batteries of wireless keyboards aren't read yet.\n\n${royuan(list)}\n\n` : ""}${notes[file] ? `${notes[file]}\n\n` : ""}${brands
     .map(
       ([brand, l]) =>
         `## ${brand}\n\n${brand === "Logitech" ? `${logitech}\n\n` : ""}${table(
-          ["Model", "Lights", ...(file === "keyboards" ? [] : ["Battery"])],
-          models(l).map((d) => [
-            named(d),
-            d.light || (d.full && file !== "headsets") ? "Yes" : "–",
-            ...(file === "keyboards"
-              ? []
-              : [d.battery || d.full ? "Yes" : "–"]),
-          ]),
+          plain
+            ? ["Model", "Connection"]
+            : [
+                "Model",
+                "Lights",
+                ...(file === "keyboards" ? [] : ["Battery"]),
+                ...(file === "headsets" ? ["Settings"] : []),
+              ],
+          models(l).map((d) =>
+            plain
+              ? [named(d), d.connection]
+              : [
+                  named(d),
+                  d.light || (d.full && file !== "headsets") ? "Yes" : "–",
+                  ...(file === "keyboards"
+                    ? []
+                    : [d.battery || d.full ? "Yes" : "–"]),
+                  ...(file === "headsets" ? [audio(d)] : []),
+                ],
+          ),
         )}`,
     )
     .join("\n\n")}
@@ -206,6 +271,53 @@ ${file === "keyboards" ? "Batteries of wireless keyboards aren't read yet.\n\n" 
     }## `,
   );
 }
+
+pages.ram = `# Supported RAM
+
+${back}
+
+Lights on memory sticks are an extra that is off until you turn it on. The app finds out which kit you have, and never touches sticks of other makers.
+
+${table(
+  ["Brand", "Lines", "Notes"],
+  [
+    [
+      "Corsair",
+      "Vengeance RGB PRO, PRO SL, RS, SHUGO and DDR5, Dominator Platinum and Titanium RGB",
+      "Older sticks (Vengeance RGB and those with old firmware) keep each look, see below",
+    ],
+    [
+      "Kingston",
+      "FURY Beast RGB and Renegade RGB, DDR4 and DDR5",
+      "Animated effects move slowly",
+    ],
+    [
+      "HyperX",
+      "Fury RGB and Predator RGB, DDR4",
+      "Keep each look, see below. Turn it on only if your kit has lights: its chip can't say what it is",
+    ],
+    [
+      "G.Skill, XPG, TEAMGROUP, GeIL",
+      "RGB kits with ENE's light chip, like most Trident Z",
+      "The chip says how many lights it has",
+    ],
+  ],
+)}
+
+None has been tested with this app yet. If you have one, please [say how it went](https://github.com/Mohammad-Houry1/peripheral-hub/issues).
+
+## What it takes
+
+1. **The PawnIO driver.** Only a driver can reach the memory. It's free: [pawnio.eu](https://pawnio.eu/). **FACEIT's anti-cheat blocks it, so don't install it if you play there.**
+2. **Your OK.** Windows asks for administrator permission each time the app starts lighting the memory.
+3. **An Intel or AMD desktop board.** Boards for Intel's X299 aren't supported.
+
+Close the maker's app first (iCUE, FURY CTRL, NGENUITY, Trident Z Lighting Control, XPG PRIME), and don't light the RAM with your motherboard's app at the same time.
+
+## Sticks that keep each look
+
+HyperX kits and older Corsair sticks save the look you pick, or may do so. The app only sends them one when it changed, and they play it by themselves: a steady color, breathing or color cycle. The first Vengeance RGB sticks only show steady colors. Nothing is saved on the other kits.
+`;
 
 const total = (file) => models(read(file)).length;
 const brandsOf = (file) =>
@@ -240,7 +352,25 @@ ${table(
       "[Headsets](headsets.md)",
       total("headsets"),
       brandsOf("headsets"),
-      "Battery, some lights",
+      "Battery, settings like noise cancelling and equalizer, some lights",
+    ],
+    [
+      "[Mousepads and accessories](accessories.md)",
+      total("accessories"),
+      brandsOf("accessories"),
+      "Lights",
+    ],
+    [
+      "[Fans, coolers and light hubs](cooling.md)",
+      total("cooling"),
+      brandsOf("cooling"),
+      "Lights",
+    ],
+    [
+      "[RAM](ram.md)",
+      "By product line",
+      "Corsair, G.Skill, GeIL, HyperX, Kingston, TEAMGROUP, XPG",
+      "Lights, with an extra driver",
     ],
   ],
 )}
@@ -249,8 +379,8 @@ ${table(
 
 - Only the models marked ✅ have been tried on real hardware. The rest are new.
 - Lights are off by default: turn each kind on in the app under Lighting.
-- Close the maker's own app (iCUE, Synapse, G HUB, SteelSeries GG, NGENUITY, Armoury Crate, MSI Center…). Two programs sending colors to one device fight each other, so Peripheral Hub pauses that brand's keyboards, mice and headsets while its app runs. Armoury Crate is the exception, because it runs all the time: just don't use its RGB page.
-- Colors are only shown, not saved on the device. Its own lighting comes back when the app closes, or after replugging. [Some graphics cards](graphics-cards.md) are the exception.
+- Close the maker's own app (iCUE, Synapse, G HUB, SteelSeries GG, NGENUITY, Armoury Crate, MSI Center…). Two programs sending colors to one device fight each other, so Peripheral Hub pauses that brand's devices while its app runs. Armoury Crate is the exception, because it runs all the time: just don't use its RGB page.
+- Colors are only shown, not saved on the device. Its own lighting comes back when the app closes, or after replugging. Some [graphics cards](graphics-cards.md), [keyboards](keyboards.md), [mice](mice.md) and [RAM](ram.md) are the exception, and their pages say so.
 - Not here? [Ask for it](https://github.com/Mohammad-Houry1/peripheral-hub/issues), or [add it yourself](../../HARDWARE.md#adding-a-device).
 `;
 

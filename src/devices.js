@@ -61,6 +61,7 @@ const defaults = {
   lights_off: false,
   mouse: [],
   devices_rgb: false,
+  ram_rgb: false,
   device_looks: {},
   shortcuts: {},
   // `curve` has a percentage for each of fanHeat.
